@@ -23,6 +23,7 @@ const franchiseGraduates = alumni.filter((a) => a.franchiseT20Matches > 0).lengt
   title={`${team.name} — Where Their Talent Goes`}
   description={team.summary}
   canonicalPath={`/clubs/${team.slug}`}
+  ogImagePath={`/clubs/${team.slug}/og.png`}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">

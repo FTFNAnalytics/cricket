@@ -1,0 +1,88 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { formatNumber, formatRoleLabel } from '../../lib/format';
+import { getSiteUrl } from '../../lib/seo';
+
+const { slug } = Astro.params;
+const repo = getRepository();
+const detail = slug ? await repo.getArchetypeBySlug(slug, 120) : null;
+
+if (!detail) {
+  return new Response('Archetype not found', { status: 404 });
+}
+
+const { archetype, players } = detail;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: `${archetype.name} — Cricket Archetype Hub`,
+  url: `${siteUrl}/roles/${archetype.slug}`,
+};
+---
+<BaseLayout
+  title={`${archetype.name} — Cricket Roles & Craft`}
+  description={archetype.description}
+  canonicalPath={`/roles/${archetype.slug}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/roles">Batting &amp; Bowling Roles</a> / <span>{archetype.name}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{archetype.category} · Exact Rule: {archetype.filterRule}</div>
+    <h1>{archetype.name}</h1>
+    <p>{archetype.description}</p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatNumber(archetype.playerCount)} Verified Cricketers</Badge>
+      <Badge variant="crimson">{formatNumber(archetype.womenCount)} Women</Badge>
+      <a class="badge badge-green" href="/roles">All Archetypes →</a>
+      {players.length >= 2 && (
+        <a class="badge badge-slate" href={`/compare?p1=${players[0].slug}&p2=${players[1].slug}`}>
+          Compare Top 2 →
+        </a>
+      )}
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Top Verified {archetype.name} ({players.length} shown)</h2>
+    {players.length === 0 ? (
+      <p class="muted">Style metadata continues expanding as Wikidata P2697 batting/bowling hand enrichment runs.</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Nation</th>
+              <th>Role</th>
+              <th class="num">Test / ODI / T20I</th>
+              <th class="num">Franchise T20</th>
+              <th class="num">Runs / Wkts</th>
+            </tr>
+          </thead>
+          <tbody>
+            {players.map((p) => {
+              const totalRuns = p.testRuns + p.odiRuns + p.t20iRuns + p.franchiseT20Runs;
+              const totalWkts = p.testWickets + p.odiWickets + p.t20iWickets + p.franchiseT20Wickets;
+              return (
+                <tr>
+                  <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                  <td data-label="Nation">{p.nationality}</td>
+                  <td data-label="Role">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</td>
+                  <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                  <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                  <td class="num" data-label="Runs / Wkts">{formatNumber(totalRuns)} / {formatNumber(totalWkts)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</BaseLayout>

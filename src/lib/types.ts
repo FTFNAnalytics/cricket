@@ -327,3 +327,166 @@ export interface WomensCricketHubData {
   womensCompetitions: CompetitionRecord[];
   womensU19Cohorts: U19CohortSummary[];
 }
+
+export type LeaderboardFormat =
+  | 'all'
+  | 'test'
+  | 'odi'
+  | 't20i'
+  | 'franchise_t20'
+  | 'first_class'
+  | 'list_a'
+  | 'domestic_t20'
+  | 'ipl'
+  | 'wpl'
+  | 'bbl'
+  | 'county'
+  | 'shield';
+
+export type LeaderboardMetric = 'runs' | 'wickets' | 'matches' | 'dismissals';
+export type LeaderboardEra = 'all' | '2020s' | '2010s' | '2000s' | 'pre2000';
+
+export interface LeaderboardOptions {
+  format?: LeaderboardFormat;
+  metric?: LeaderboardMetric;
+  gender?: 'all' | 'men' | 'women';
+  era?: LeaderboardEra;
+  limit?: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  slug: string;
+  fullName: string;
+  nationality: string;
+  nationalTeamCodes: string[];
+  gender: Gender;
+  role: PlayerRole;
+  matches: number;
+  runs: number;
+  wickets: number;
+  dismissals: number;
+  firstYear?: number;
+  lastYear?: number;
+  distinctLeagues: number;
+  evidenceTier: EvidenceTier;
+}
+
+export interface CityDirectoryEntry {
+  slug: string;
+  city: string;
+  country: string;
+  region?: string;
+  totalPlayers: number;
+  womenPlayers: number;
+  testPlayers: number;
+  internationalPlayers: number;
+  franchisePlayers: number;
+  notablePlayers: Array<{ slug: string; fullName: string }>;
+}
+
+export interface CityDetail {
+  entry: CityDirectoryEntry;
+  players: PlayerCareerSummary[];
+  localSchoolsAndClubs: TeamRecord[];
+}
+
+export interface SeasonPlayerStat {
+  slug: string;
+  fullName: string;
+  nationality: string;
+  teamSlug: string;
+  teamName: string;
+  role: PlayerRole;
+  matches: number;
+  runs: number;
+  wickets: number;
+  dismissals: number;
+}
+
+export interface SeasonTeamEntry {
+  teamSlug: string;
+  teamName: string;
+  playersCount: number;
+  totalRuns: number;
+  totalWickets: number;
+}
+
+export interface CompetitionSeasonScorecard {
+  competition: CompetitionRecord;
+  seasonLabel: string;
+  seasonSlug: string;
+  seasonStartYear: number;
+  coverageStatus: CoverageStatus;
+  matchesTracked: number;
+  playersTracked: number;
+  sourceId: string;
+  prevSeasonSlug?: string;
+  nextSeasonSlug?: string;
+  allSeasonLinks: Array<{ seasonLabel: string; seasonSlug: string }>;
+  teams: SeasonTeamEntry[];
+  topBatters: SeasonPlayerStat[];
+  topBowlers: SeasonPlayerStat[];
+  allPlayers: SeasonPlayerStat[];
+}
+
+export interface TeamSeasonSquad {
+  seasonLabel: string;
+  seasonStartYear: number;
+  competitionSlug: string;
+  competitionName: string;
+  competitionShortName: string;
+  players: SeasonPlayerStat[];
+}
+
+export interface TeamHonorEntry {
+  title: string;
+  year?: number;
+  honorType: HonorType;
+  recipientsCount: number;
+}
+
+export interface TeamSeasonBreakdown {
+  seasons: TeamSeasonSquad[];
+  honors: TeamHonorEntry[];
+}
+
+export interface ArchetypeSummary {
+  slug: string;
+  name: string;
+  category: 'Core Role' | 'Batting & Bowling Style' | 'Format DNA';
+  description: string;
+  filterRule: string;
+  playerCount: number;
+  womenCount: number;
+  topExamples: Array<{ slug: string; fullName: string }>;
+}
+
+export interface ArchetypeDetail {
+  archetype: ArchetypeSummary;
+  players: PlayerCareerSummary[];
+}
+
+export interface SharedTeammateStint {
+  teamSlug: string;
+  teamName: string;
+  competitionSlug: string;
+  competitionShortName: string;
+  seasonLabel: string;
+}
+
+export interface ComparisonInsights {
+  sharedLeagues: Array<{ slug: string; name: string; shortName: string }>;
+  sharedTeammateStints: SharedTeammateStint[];
+  sameSchool?: { slug: string; name: string };
+  sameOriginClub?: { slug: string; name: string };
+  sharedU19Years: number[];
+}
+
+export interface TypeaheadItem {
+  type: 'player' | 'competition' | 'team' | 'school' | 'nation' | 'city';
+  label: string;
+  sublabel: string;
+  href: string;
+}
+

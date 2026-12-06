@@ -1,0 +1,99 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { formatNumber } from '../../lib/format';
+import { getSiteUrl } from '../../lib/seo';
+
+const countryFilter = (Astro.url.searchParams.get('country') ?? '').trim();
+const hasFilters = Astro.url.searchParams.toString().length > 0;
+
+const repo = getRepository();
+const { cities, countries } = await repo.listCities({ country: countryFilter || undefined, limit: 150 });
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: 'Cricket Birthplace Talent Factories & Cities',
+  url: `${siteUrl}/cities`,
+};
+---
+<BaseLayout
+  title="Birthplace Talent Factories — Cricket Cities Worldwide"
+  description="Explore global cricket birthplace cities from Mumbai, Sydney, London, Lahore, Melbourne, and Karachi to emerging Associate talent hubs."
+  canonicalPath="/cities"
+  noindex={hasFilters}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <span>Birthplace Cities</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Cricket Geography · Verified Wikidata &amp; Board Birthplaces</div>
+    <h1>Birthplace Talent Factories</h1>
+    <p>
+      Which cities produce the most Test caps, multi-format internationals, women’s stars, and global Franchise T20 professionals? Explore over 1,500 verified cricket birthplaces linked directly to player profiles and local schools.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{cities.length} Cities Shown</Badge>
+      <a class="badge badge-green" href="/schools">Schools &amp; Universities →</a>
+      <a class="badge badge-slate" href="/feeder-rankings">Feeder Rankings →</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <form class="search-form" action="/cities" method="get" style="max-width: 100%;">
+      <select name="country" aria-label="Filter cities by country">
+        <option value="">All Countries ({countries.length})</option>
+        {countries.map((c) => (
+          <option value={c} selected={c.toLowerCase() === countryFilter.toLowerCase()}>{c}</option>
+        ))}
+      </select>
+      <button class="btn btn-primary" type="submit">Filter by Nation</button>
+      {countryFilter && <a class="btn btn-secondary" href="/cities">Clear</a>}
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Top Cricket Birthplace Cities{countryFilter ? ` in ${countryFilter}` : ''} ({cities.length})</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>City</th>
+            <th>Country</th>
+            <th class="num">Players</th>
+            <th class="num">Test Caps</th>
+            <th class="num">Franchise Pros</th>
+            <th class="num">Women</th>
+            <th>Notable Cricketers</th>
+          </tr>
+        </thead>
+        <tbody>
+          {cities.map((c) => (
+            <tr>
+              <td data-label="City">
+                <a href={`/cities/${c.slug}`}><strong>{c.city}</strong></a>
+                {c.region && <div class="muted" style="font-size: 0.8125rem;">{c.region}</div>}
+              </td>
+              <td data-label="Country">{c.country}</td>
+              <td class="num" data-label="Players"><strong>{formatNumber(c.totalPlayers)}</strong></td>
+              <td class="num" data-label="Test Caps">{formatNumber(c.testPlayers)}</td>
+              <td class="num" data-label="Franchise Pros">{formatNumber(c.franchisePlayers)}</td>
+              <td class="num" data-label="Women">{formatNumber(c.womenPlayers)}</td>
+              <td data-label="Notable Cricketers">
+                <div class="badge-row">
+                  {c.notablePlayers.slice(0, 3).map((p) => (
+                    <a class="badge badge-slate" href={`/players/${p.slug}`}>{p.fullName}</a>
+                  ))}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

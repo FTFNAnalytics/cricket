@@ -1,0 +1,73 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { formatNumber } from '../../lib/format';
+import { getSiteUrl } from '../../lib/seo';
+
+const repo = getRepository();
+const archetypes = await repo.listArchetypes();
+
+const groups = [
+  { title: 'Core Playing Roles', items: archetypes.filter((a) => a.category === 'Core Role') },
+  { title: 'Format DNA & Pathway Archetypes', items: archetypes.filter((a) => a.category === 'Format DNA') },
+  { title: 'Verified Batting & Bowling Styles', items: archetypes.filter((a) => a.category === 'Batting & Bowling Style') },
+];
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: 'Cricket Batting & Bowling Archetype Hubs',
+  url: `${siteUrl}/roles`,
+};
+---
+<BaseLayout
+  title="Batting & Bowling Archetypes — Cricket Roles Hub"
+  description="Browse cricketers by verified role, batting hand, bowling craft (wrist-spin, finger-spin, express pace), wicketkeeper-batters, red-ball purists, and multi-league T20 specialists."
+  canonicalPath="/roles"
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <span>Batting &amp; Bowling Roles</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Tactical Craft · Multi-Format DNA · Evidence-Filtered</div>
+    <h1>Batting &amp; Bowling Archetype Hubs</h1>
+    <p>
+      Explore the global player pool by cricket craft — from wicketkeeper-batters and verified dual-threat all-rounders to red-ball purists, wrist-spinners, and express pace bowlers. Every cohort discloses its exact database filter rule.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{archetypes.length} Tactical Cohorts</Badge>
+      <a class="badge badge-green" href="/leaderboards">Format Leaderboards →</a>
+      <a class="badge badge-slate" href="/multi-format">All-Format &amp; Dual-Nationals →</a>
+    </div>
+  </section>
+
+  {groups.map((grp) => (
+    <section class="card">
+      <h2 style="margin-top: 0;">{grp.title}</h2>
+      <div class="grid-2">
+        {grp.items.map((a) => (
+          <div class="card-alt" style="margin-bottom: 0;">
+            <div class="badge-row" style="margin-bottom: 0.45rem;">
+              <Badge variant="green">{formatNumber(a.playerCount)} Verified Players</Badge>
+              {a.womenCount > 0 && <Badge variant="crimson">{formatNumber(a.womenCount)} Women</Badge>}
+            </div>
+            <h3 style="margin: 0 0 0.35rem;">
+              <a href={`/roles/${a.slug}`}>{a.name}</a>
+            </h3>
+            <p class="muted" style="margin: 0 0 0.55rem; font-size: 0.875rem;">{a.description}</p>
+            <div class="badge-row" style="margin-bottom: 0.5rem;">
+              {a.topExamples.map((ex) => (
+                <a class="badge badge-slate" href={`/players/${ex.slug}`}>{ex.fullName}</a>
+              ))}
+            </div>
+            <div class="muted" style="font-size: 0.75rem;">Filter rule: <code>{a.filterRule}</code></div>
+          </div>
+        ))}
+      </div>
+    </section>
+  ))}
+</BaseLayout>

@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import JsonLd from '../components/JsonLd.astro';
+import HeaderSearch from '../components/HeaderSearch.astro';
 import { getSiteName, getSiteUrl } from '../lib/seo';
 
 interface Props {
@@ -20,17 +21,47 @@ const canonicalUrl = `${siteUrl}${path === '/' ? '/' : path.replace(/\/$/, '')}`
 const ogImageUrl = ogImagePath ? `${siteUrl}${ogImagePath}` : undefined;
 const ga4Id = process.env.PUBLIC_GA4_ID || import.meta.env.PUBLIC_GA4_ID || '';
 
-const navItems = [
-  { href: '/search', label: 'Search' },
-  { href: '/players', label: 'Players' },
-  { href: '/competitions', label: 'Competitions' },
-  { href: '/pathways', label: 'Pathways' },
-  { href: '/world-cup/u19', label: 'U19 WC' },
-  { href: '/womens-cricket', label: 'Women’s' },
-  { href: '/globetrotters', label: 'Globetrotters' },
-  { href: '/schools', label: 'Schools' },
-  { href: '/honors', label: 'Honors' },
-  { href: '/nations', label: 'Nations' },
+const navGroups = [
+  {
+    label: 'Pathways',
+    items: [
+      { href: '/pathways', title: 'All Pathway Pipelines', sub: 'Ranji, Shield, County & SMAT → Test / IPL' },
+      { href: '/world-cup/u19', title: 'U19 World Cup Cohorts', sub: 'All 17 Men’s & Women’s cohorts (1998–2026)' },
+      { href: '/multi-format', title: 'Multi-Format & Dual-Nationals', sub: 'All-3-format internationals & 2-nation players' },
+      { href: '/associates', title: 'Associate Breakthroughs', sub: 'Nepal, USA, NED, NAM, SCO & AFG pipelines' },
+      { href: '/compare', title: 'Compare Players', sub: 'Side-by-side multi-format stat & teammate view' },
+    ],
+  },
+  {
+    label: 'Formats & Hubs',
+    items: [
+      { href: '/leaderboards', title: 'All-Time & Format Leaderboards', sub: 'Runs, wickets, caps across eras & leagues' },
+      { href: '/womens-cricket', title: 'Women’s Cricket Hub', sub: 'WPL, WBBL, WCPL, Hundred & U19 Women’s WC' },
+      { href: '/globetrotters', title: 'T20 Globetrotters', sub: 'Multi-continent franchise passport rankings' },
+      { href: '/competitions', title: 'Competitions & Seasons', sub: '60 competitions & 830+ season scorecards' },
+      { href: '/roles', title: 'Batting & Bowling Archetypes', sub: 'Keepers, wrist-spin, pace & format specialists' },
+    ],
+  },
+  {
+    label: 'Feeders',
+    items: [
+      { href: '/feeder-rankings', title: 'Feeder Rankings', sub: 'Top domestic states, counties, clubs & schools' },
+      { href: '/schools', title: 'Schools & Universities', sub: '850+ cricket schools mapped to alumni' },
+      { href: '/clubs', title: 'Grade Clubs & Academies', sub: 'Sydney, Melbourne, UK & Mumbai grassroots' },
+      { href: '/cities', title: 'Birthplace Talent Factories', sub: '1,500+ cricket cities & local origin hubs' },
+      { href: '/teams', title: 'Teams & Franchises', sub: 'Year-by-year rosters & title histories' },
+    ],
+  },
+  {
+    label: 'Archives',
+    items: [
+      { href: '/players', title: 'Players Directory', sub: '14,200+ indexed Cricsheet career profiles' },
+      { href: '/nations', title: '120+ ICC Nations', sub: 'Full Members & Associate talent pyramids' },
+      { href: '/honors', title: 'Honors & Champions', sub: 'World Cups, IPL/WPL titles, Wisden & HoF' },
+      { href: '/coverage', title: 'Coverage Ledger', sub: 'Explicit full_stats / roster_only audit' },
+      { href: '/glossary', title: 'Glossary & Methodology', sub: 'Cricket terms, evidence tiers & open sources' },
+    ],
+  },
 ];
 ---
 <!doctype html>
@@ -82,9 +113,35 @@ const navItems = [
           <span class="brand-mark" aria-hidden="true">LR</span>
           <span>The Long Road: <span class="brand-sub">Cricket</span></span>
         </a>
+
         <nav class="nav-links" aria-label="Primary">
-          {navItems.map((item) => <a href={item.href}>{item.label}</a>)}
+          {navGroups.map((group) => (
+            <div class="nav-group" data-nav-group>
+              <button
+                type="button"
+                class="nav-trigger"
+                aria-expanded="false"
+                data-nav-trigger
+              >
+                <span>{group.label}</span>
+                <span class="nav-caret" aria-hidden="true">▾</span>
+              </button>
+              <div class="nav-dropdown" role="menu">
+                {group.items.map((item) => (
+                  <a href={item.href} role="menuitem">
+                    <span class="nav-drop-title">{item.title}</span>
+                    <span class="nav-drop-sub">{item.sub}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
         </nav>
+
+        <div class="desktop-search-slot">
+          <HeaderSearch idPrefix="desktop" placeholder="Search players, leagues, cities…" />
+        </div>
+
         <button
           id="mobile-menu-toggle"
           class="mobile-menu-btn"
@@ -95,15 +152,20 @@ const navItems = [
           Menu
         </button>
       </div>
+
       <nav id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile Primary">
-        <div class="mobile-drawer-links">
-          {navItems.map((item) => <a href={item.href}>{item.label}</a>)}
-          <a href="/multi-format">Multi-Format</a>
-          <a href="/associates">Associates</a>
-          <a href="/feeder-rankings">Feeders</a>
-          <a href="/compare">Compare</a>
-          <a href="/glossary">Glossary</a>
-          <a href="/coverage">Coverage</a>
+        <HeaderSearch idPrefix="mobile" placeholder="Search players, schools, cities…" />
+        <div class="drawer-accordion">
+          {navGroups.map((group, idx) => (
+            <details class="drawer-group" open={idx === 0}>
+              <summary class="drawer-summary">{group.label}</summary>
+              <div class="drawer-sublinks">
+                {group.items.map((item) => (
+                  <a href={item.href}>{item.title}</a>
+                ))}
+              </div>
+            </details>
+          ))}
         </div>
       </nav>
     </header>
@@ -118,11 +180,14 @@ const navItems = [
           <strong>{siteName}</strong> — Global, polycentric, evidence-backed talent pathways across Men’s &amp; Women’s Test, ODI, T20I, Franchise T20, Domestic First-Class/List A, U19 World Cups, and Grade/School Cricket.
         </div>
         <div class="footer-links">
+          <a href="/leaderboards">Leaderboards</a>
           <a href="/players">Players</a>
           <a href="/competitions">Competitions</a>
           <a href="/teams">Teams</a>
           <a href="/clubs">Clubs</a>
           <a href="/schools">Schools &amp; Univ</a>
+          <a href="/cities">Birthplace Cities</a>
+          <a href="/roles">Roles &amp; Archetypes</a>
           <a href="/nations">Nations</a>
           <a href="/pathways">Pathways</a>
           <a href="/womens-cricket">Women’s Hub</a>
@@ -150,6 +215,7 @@ const navItems = [
     </footer>
 
     <script is:inline>
+      // Mobile drawer toggle
       const btn = document.getElementById('mobile-menu-toggle');
       const drawer = document.getElementById('mobile-nav-drawer');
       if (btn && drawer) {
@@ -159,6 +225,130 @@ const navItems = [
           drawer.classList.toggle('open', !expanded);
         });
       }
+
+      // Click/keyboard toggle for desktop mega-dropdown groups
+      const navGroupEls = Array.from(document.querySelectorAll('[data-nav-group]'));
+      navGroupEls.forEach((group) => {
+        const trigger = group.querySelector('[data-nav-trigger]');
+        if (!trigger) return;
+        trigger.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const isOpen = group.classList.contains('open');
+          navGroupEls.forEach((g) => {
+            g.classList.remove('open');
+            const t = g.querySelector('[data-nav-trigger]');
+            if (t) t.setAttribute('aria-expanded', 'false');
+          });
+          if (!isOpen) {
+            group.classList.add('open');
+            trigger.setAttribute('aria-expanded', 'true');
+          }
+        });
+      });
+      document.addEventListener('click', () => {
+        navGroupEls.forEach((g) => {
+          g.classList.remove('open');
+          const t = g.querySelector('[data-nav-trigger]');
+          if (t) t.setAttribute('aria-expanded', 'false');
+        });
+      });
+
+      // Instant typeahead search against /api/search.json
+      const roots = Array.from(document.querySelectorAll('[data-typeahead-root]'));
+      roots.forEach((root) => {
+        const input = root.querySelector('[data-typeahead-input]');
+        const list = root.querySelector('[data-typeahead-list]');
+        if (!input || !list) return;
+
+        let timer = null;
+        let activeIdx = -1;
+
+        function closeList() {
+          list.hidden = true;
+          list.innerHTML = '';
+          input.setAttribute('aria-expanded', 'false');
+          activeIdx = -1;
+        }
+
+        function escapeHtml(str) {
+          return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+
+        function renderItems(q, items) {
+          activeIdx = -1;
+          if (!items.length) {
+            list.innerHTML = `<a class="typeahead-footer" href="/search?q=${encodeURIComponent(q)}">Search full archive for “${escapeHtml(q)}” →</a>`;
+            list.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+            return;
+          }
+          const rows = items
+            .map(
+              (item, idx) =>
+                `<a class="typeahead-item" role="option" data-ta-idx="${idx}" href="${escapeHtml(item.href)}">
+                  <span class="typeahead-item-text">
+                    <span class="typeahead-item-label">${escapeHtml(item.label)}</span>
+                    <span class="typeahead-item-sub">${escapeHtml(item.sublabel)}</span>
+                  </span>
+                  <span class="typeahead-tag">${escapeHtml(item.type)}</span>
+                </a>`,
+            )
+            .join('');
+          list.innerHTML =
+            rows +
+            `<a class="typeahead-footer" href="/search?q=${encodeURIComponent(q)}">View all results for “${escapeHtml(q)}” →</a>`;
+          list.hidden = false;
+          input.setAttribute('aria-expanded', 'true');
+        }
+
+        input.addEventListener('input', () => {
+          const q = input.value.trim();
+          if (timer) clearTimeout(timer);
+          if (q.length < 2) {
+            closeList();
+            return;
+          }
+          timer = setTimeout(async () => {
+            try {
+              const res = await fetch(`/api/search.json?q=${encodeURIComponent(q)}`);
+              if (!res.ok) return;
+              const data = await res.json();
+              if (input.value.trim() === q) {
+                renderItems(q, Array.isArray(data.items) ? data.items : []);
+              }
+            } catch {
+              // Keep graceful form submit fallback
+            }
+          }, 180);
+        });
+
+        input.addEventListener('keydown', (e) => {
+          if (list.hidden) return;
+          const els = Array.from(list.querySelectorAll('.typeahead-item'));
+          if (e.key === 'Escape') {
+            closeList();
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            activeIdx = Math.min(activeIdx + 1, els.length - 1);
+            els.forEach((el, i) => el.classList.toggle('active', i === activeIdx));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            activeIdx = Math.max(activeIdx - 1, -1);
+            els.forEach((el, i) => el.classList.toggle('active', i === activeIdx));
+          } else if (e.key === 'Enter' && activeIdx >= 0 && els[activeIdx]) {
+            e.preventDefault();
+            window.location.href = els[activeIdx].getAttribute('href');
+          }
+        });
+
+        document.addEventListener('click', (e) => {
+          if (!root.contains(e.target)) closeList();
+        });
+      });
     </script>
   </body>
 </html>

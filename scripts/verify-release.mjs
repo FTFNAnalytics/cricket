@@ -79,7 +79,7 @@ try {
     },
     {
       path: '/players/virat-kohli',
-      mustInclude: ['Virat Kohli', 'All-Format International', 'BreadcrumbList', 'ba607b88', '/players/virat-kohli/og.png', 'Career Progression Ladder', 'Connected Cricketers'],
+      mustInclude: ['Virat Kohli', 'All-Format International', 'BreadcrumbList', 'ba607b88', '/players/virat-kohli/og.png', 'Career Progression Ladder', 'Career Trajectory', 'Connected Cricketers'],
       mustNotInclude: ['noindex'],
     },
     {
@@ -119,12 +119,12 @@ try {
     },
     {
       path: '/competitions/indian-premier-league',
-      mustInclude: ['Indian Premier League (IPL)', 'SportsOrganization', 'Full Stats'],
+      mustInclude: ['Indian Premier League (IPL)', 'SportsOrganization', 'Full Stats', '/competitions/indian-premier-league/og.png'],
       mustNotInclude: ['noindex'],
     },
     {
       path: '/teams/mumbai-indians',
-      mustInclude: ['Mumbai Indians', 'SportsTeam'],
+      mustInclude: ['Mumbai Indians', 'SportsTeam', 'Year-by-Year Squads'],
       mustNotInclude: ['noindex'],
     },
     {
@@ -169,7 +169,47 @@ try {
     },
     {
       path: '/compare?p1=virat-kohli&p2=rashid-khan',
-      mustInclude: ['Virat Kohli', 'Rashid Khan', 'noindex,follow'],
+      mustInclude: ['Virat Kohli', 'Rashid Khan', 'Head-to-Head Multi-Format Visual Split', 'Pathway Connections', 'noindex,follow'],
+      mustNotInclude: [],
+    },
+    {
+      path: '/leaderboards',
+      mustInclude: ['All-Time &amp; Format Leaderboards', 'CollectionPage', 'Runs Scored'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/leaderboards?format=test&metric=runs&era=all',
+      mustInclude: ['All-Time &amp; Format Leaderboards', 'noindex,follow'],
+      mustNotInclude: [],
+    },
+    {
+      path: '/cities',
+      mustInclude: ['Birthplace Talent Factories', 'CollectionPage'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/cities/delhi',
+      mustInclude: ['Delhi', 'Virat Kohli', '/cities/delhi/og.png'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/roles',
+      mustInclude: ['Batting &amp; Bowling Archetype Hubs', 'Wicketkeeper-Batters', 'Red-Ball Purists'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/roles/wicketkeeper-batters',
+      mustInclude: ['Wicketkeeper-Batters', 'role = wicketkeeper'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/competitions/indian-premier-league/2024',
+      mustInclude: ['Indian Premier League (IPL) — 2024', 'Top Run-Scorers', 'Top Wicket-Takers'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/api/search.json?q=kohli',
+      mustInclude: ['Virat Kohli', '/players/virat-kohli'],
       mustNotInclude: [],
     },
     {
@@ -204,7 +244,7 @@ try {
     },
     {
       path: '/robots.txt',
-      mustInclude: ['Sitemap:', `${SITE_URL}/sitemap-index.xml`],
+      mustInclude: ['Sitemap:', `${SITE_URL}/sitemap-index.xml`, 'Disallow: /leaderboards?'],
       mustNotInclude: [],
     },
     {
@@ -247,21 +287,32 @@ try {
     console.log(`PASS ${check.path}`);
   }
 
-  // Verify dynamic 1200x630 OpenGraph PNG generation
-  const ogRes = await fetch(`${BASE}/players/virat-kohli/og.png`);
-  assert.equal(ogRes.status, 200, `Expected HTTP 200 for OG PNG, got ${ogRes.status}`);
-  assert.equal(ogRes.headers.get('content-type'), 'image/png', 'Expected Content-Type: image/png');
-  const ogBuf = Buffer.from(await ogRes.arrayBuffer());
-  assert.ok(ogBuf.length > 5000, `Expected non-trivial PNG size, got ${ogBuf.length} bytes`);
-  // PNG magic header + IHDR width/height bytes (1200x630)
-  assert.equal(ogBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Invalid PNG signature');
-  const width = ogBuf.readUInt32BE(16);
-  const height = ogBuf.readUInt32BE(20);
-  assert.equal(width, 1200, `Expected OG PNG width 1200, got ${width}`);
-  assert.equal(height, 630, `Expected OG PNG height 630, got ${height}`);
-  console.log(`PASS /players/virat-kohli/og.png (${width}x${height}, ${ogBuf.length} bytes)`);
+  // Verify dynamic 1200x630 OpenGraph PNG generation across players, competitions, clubs, nations, U19, cities, and compare
+  const ogRoutes = [
+    '/players/virat-kohli/og.png',
+    '/competitions/indian-premier-league/og.png',
+    '/clubs/penrith-cricket-club/og.png',
+    '/nations/nep/og.png',
+    '/world-cup/u19/2018/og.png',
+    '/cities/delhi/og.png',
+    '/compare/og.png?p1=virat-kohli&p2=rashid-khan',
+  ];
 
-  console.log(`\nAll ${htmlChecks.length + 2} SSR, SEO, OG PNG, CSV, and CSS readability checks passed.`);
+  for (const ogPath of ogRoutes) {
+    const ogRes = await fetch(`${BASE}${ogPath}`);
+    assert.equal(ogRes.status, 200, `Expected HTTP 200 for ${ogPath}, got ${ogRes.status}`);
+    assert.equal(ogRes.headers.get('content-type'), 'image/png', `Expected Content-Type: image/png for ${ogPath}`);
+    const ogBuf = Buffer.from(await ogRes.arrayBuffer());
+    assert.ok(ogBuf.length > 5000, `Expected non-trivial PNG size for ${ogPath}, got ${ogBuf.length} bytes`);
+    assert.equal(ogBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `Invalid PNG signature for ${ogPath}`);
+    const width = ogBuf.readUInt32BE(16);
+    const height = ogBuf.readUInt32BE(20);
+    assert.equal(width, 1200, `Expected OG PNG width 1200 for ${ogPath}, got ${width}`);
+    assert.equal(height, 630, `Expected OG PNG height 630 for ${ogPath}, got ${height}`);
+    console.log(`PASS ${ogPath} (${width}x${height}, ${ogBuf.length} bytes)`);
+  }
+
+  console.log(`\nAll ${htmlChecks.length + ogRoutes.length + 1} SSR, SEO, OG PNG, API, CSV, and CSS readability checks passed.`);
 } finally {
   server.kill('SIGTERM');
 }

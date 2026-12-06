@@ -2,25 +2,41 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
 import { getRepository } from '../../lib/db';
+import { slugifySegment } from '../../lib/archetypes';
 import { buildTeamJsonLd, getSiteUrl } from '../../lib/seo';
-import { formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
+import { formatNumber, formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
 
 const { slug } = Astro.params;
+const selectedSeasonParam = (Astro.url.searchParams.get('season') ?? '').trim();
+const hasSeasonFilter = Astro.url.searchParams.has('season');
+
 const repo = getRepository();
-const data = slug ? await repo.getTeamBySlug(slug) : null;
+const [data, breakdown] = await Promise.all([
+  slug ? repo.getTeamBySlug(slug) : null,
+  slug ? repo.getTeamSeasonBreakdown(slug) : { seasons: [], honors: [] },
+]);
 
 if (!data) {
   return new Response('Team not found', { status: 404 });
 }
 
 const { team, alumni } = data;
+const { seasons, honors } = breakdown;
+
+const activeSquad =
+  (selectedSeasonParam
+    ? seasons.find((s) => s.seasonLabel === selectedSeasonParam || slugifySegment(s.seasonLabel) === selectedSeasonParam)
+    : undefined) ?? seasons[0];
+
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
 ---
 <BaseLayout
-  title={`${team.name} — Roster & Talent Pathway Profile`}
+  title={`${team.name} — Roster, Year-by-Year Squads & Pathway Profile`}
   description={team.summary}
   canonicalPath={`/teams/${team.slug}`}
+  noindex={hasSeasonFilter}
+  ogImagePath={`/clubs/${team.slug}/og.png`}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -35,6 +51,7 @@ const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
       <Badge variant="gold">{team.shortName}</Badge>
       {team.foundedYear && <Badge variant="slate">Founded {team.foundedYear}</Badge>}
       <Badge variant="green">{alumni.length} Tracked Players</Badge>
+      {seasons.length > 0 && <Badge variant="crimson">{seasons.length} Season Squads</Badge>}
       <a class="badge badge-slate" href="/feeder-rankings">Feeder Rankings →</a>
       {alumni.length >= 2 && (
         <a class="badge badge-gold" href={`/compare?p1=${alumni[0].slug}&p2=${alumni[1].slug}`}>
@@ -44,8 +61,77 @@ const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
     </div>
   </section>
 
+  {honors.length > 0 && (
+    <section class="card">
+      <div class="section-header">
+        <h2>Title &amp; Honors History ({honors.length})</h2>
+        <a href="/honors">Full Honors Archive →</a>
+      </div>
+      <div class="badge-row">
+        {honors.slice(0, 24).map((h) => (
+          <Badge variant="gold">
+            {h.title}{h.year ? ` (${h.year})` : ''} · {h.recipientsCount} players
+          </Badge>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {seasons.length > 0 && activeSquad && (
+    <section class="card">
+      <div class="section-header">
+        <h2>Year-by-Year Squads — {activeSquad.competitionShortName} {activeSquad.seasonLabel}</h2>
+        <a href={`/competitions/${activeSquad.competitionSlug}/${slugifySegment(activeSquad.seasonLabel)}`}>
+          Full {activeSquad.seasonLabel} Season Scorecard →
+        </a>
+      </div>
+      <div class="badge-row" style="margin-bottom: 1rem;">
+        {seasons.slice(0, 24).map((sq) => {
+          const isSelected = sq.seasonLabel === activeSquad.seasonLabel && sq.competitionSlug === activeSquad.competitionSlug;
+          return (
+            <a
+              class={`badge ${isSelected ? 'badge-crimson' : 'badge-slate'}`}
+              href={`/teams/${team.slug}?season=${encodeURIComponent(sq.seasonLabel)}`}
+            >
+              {sq.competitionShortName} {sq.seasonLabel} ({sq.players.length})
+            </a>
+          );
+        })}
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Nation</th>
+              <th>Role</th>
+              <th class="num">Mat</th>
+              <th class="num">Runs</th>
+              <th class="num">Wkts</th>
+              <th class="num">Dismissals</th>
+            </tr>
+          </thead>
+          <tbody>
+            {activeSquad.players.map((p) => (
+              <tr>
+                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                <td data-label="Nation">{p.nationality}</td>
+                <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                <td class="num" data-label="Mat">{p.matches}</td>
+                <td class="num" data-label="Runs">{formatNumber(p.runs)}</td>
+                <td class="num" data-label="Wkts">{formatNumber(p.wickets)}</td>
+                <td class="num" data-label="Dismissals">{formatNumber(p.dismissals)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+
   <section class="card">
-    <h2 style="margin-top: 0;">Where Their Talent Goes &amp; Roster Alumni ({alumni.length})</h2>
+    <h2 style="margin-top: 0;">All-Time Roster Alumni &amp; Where Their Talent Goes ({alumni.length})</h2>
     {alumni.length === 0 ? (
       <p class="muted">No verified player stints recorded for this team yet.</p>
     ) : (

@@ -359,3 +359,233 @@ export async function renderPlayerOgPng(
   });
   return resvg.render().asPng();
 }
+
+export interface EntityOgCard {
+  eyebrow: string;
+  badge: string;
+  subtitle: string;
+  title: string;
+  pills: string[];
+  tiles: Array<{ label: string; value: string; accent?: string }>;
+  siteHost?: string;
+}
+
+export async function renderEntityOgPng(card: EntityOgCard): Promise<Uint8Array> {
+  const fonts = loadFonts();
+  const titleSize = card.title.length > 34 ? 44 : card.title.length > 22 ? 54 : 64;
+  const siteHost = card.siteHost ?? 'thelongroadcricket.com';
+
+  const tree = {
+    type: 'div',
+    props: {
+      style: {
+        width: '1200px',
+        height: '630px',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        backgroundColor: '#0F3D2E',
+        color: '#F9F6EE',
+        padding: '44px 54px',
+        borderTop: '12px solid #991B1B',
+        borderBottom: '12px solid #C89B3C',
+        fontFamily: 'DejaVuSans',
+      },
+      children: [
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+            children: [
+              {
+                type: 'div',
+                props: {
+                  style: { display: 'flex', alignItems: 'center', gap: '16px' },
+                  children: [
+                    {
+                      type: 'div',
+                      props: {
+                        style: {
+                          width: '50px',
+                          height: '50px',
+                          borderRadius: '8px',
+                          backgroundColor: '#C89B3C',
+                          color: '#0F3D2E',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 700,
+                          fontSize: '24px',
+                        },
+                        children: 'LR',
+                      },
+                    },
+                    {
+                      type: 'div',
+                      props: {
+                        style: { display: 'flex', flexDirection: 'column' },
+                        children: [
+                          {
+                            type: 'div',
+                            props: {
+                              style: { fontSize: '22px', fontWeight: 700, letterSpacing: '0.04em', color: '#F9F6EE' },
+                              children: 'THE LONG ROAD: CRICKET',
+                            },
+                          },
+                          {
+                            type: 'div',
+                            props: {
+                              style: { fontSize: '14px', color: '#C89B3C', letterSpacing: '0.08em' },
+                              children: card.eyebrow.toUpperCase(),
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    backgroundColor: '#991B1B',
+                    color: '#F9F6EE',
+                    padding: '10px 18px',
+                    borderRadius: '6px',
+                    fontSize: '16px',
+                    fontWeight: 700,
+                    letterSpacing: '0.05em',
+                  },
+                  children: card.badge.toUpperCase(),
+                },
+              },
+            ],
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', flexDirection: 'column', gap: '14px' },
+            children: [
+              {
+                type: 'div',
+                props: {
+                  style: { fontSize: '20px', fontWeight: 700, color: '#C89B3C', letterSpacing: '0.05em' },
+                  children: card.subtitle.toUpperCase(),
+                },
+              },
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    fontSize: `${titleSize}px`,
+                    fontFamily: 'DejaVuSerif',
+                    fontWeight: 700,
+                    lineHeight: 1.08,
+                    color: '#F9F6EE',
+                  },
+                  children: card.title,
+                },
+              },
+              {
+                type: 'div',
+                props: {
+                  style: { display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '4px' },
+                  children: card.pills.slice(0, 5).map((pill) => ({
+                    type: 'div',
+                    props: {
+                      style: {
+                        backgroundColor: '#F9F6EE',
+                        color: '#0F3D2E',
+                        padding: '7px 14px',
+                        borderRadius: '999px',
+                        fontSize: '15px',
+                        fontWeight: 700,
+                      },
+                      children: pill,
+                    },
+                  })),
+                },
+              },
+            ],
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', justifyContent: 'space-between', gap: '18px' },
+            children: card.tiles.slice(0, 4).map((t) => buildStatTile(t.label, t.value, t.accent)),
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: {
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderTop: '1px solid rgba(249, 246, 238, 0.2)',
+              paddingTop: '14px',
+              fontSize: '15px',
+              color: '#D7E3DC',
+            },
+            children: [
+              { type: 'div', props: { children: 'Data: Cricsheet (CC-BY) · Wikidata · Official Board Archives' } },
+              { type: 'div', props: { style: { fontWeight: 700, color: '#C89B3C' }, children: siteHost } },
+            ],
+          },
+        },
+      ],
+    },
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const svg = await satori(tree as any, {
+    width: OG_WIDTH,
+    height: OG_HEIGHT,
+    fonts: [
+      { name: 'DejaVuSans', data: fonts.sansRegular, weight: 400, style: 'normal' },
+      { name: 'DejaVuSans', data: fonts.sansBold, weight: 700, style: 'normal' },
+      { name: 'DejaVuSerif', data: fonts.serifBold, weight: 700, style: 'normal' },
+    ],
+  });
+
+  const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: OG_WIDTH } });
+  return resvg.render().asPng();
+}
+
+export async function renderCompareOgPng(
+  left: { player: PlayerRecord; summary: PlayerCareerSummary },
+  right: { player: PlayerRecord; summary: PlayerCareerSummary },
+  siteHost = 'thelongroadcricket.com',
+): Promise<Uint8Array> {
+  const leftRuns =
+    left.summary.testRuns + left.summary.odiRuns + left.summary.t20iRuns + left.summary.franchiseT20Runs;
+  const rightRuns =
+    right.summary.testRuns + right.summary.odiRuns + right.summary.t20iRuns + right.summary.franchiseT20Runs;
+  const leftWkts =
+    left.summary.testWickets + left.summary.odiWickets + left.summary.t20iWickets + left.summary.franchiseT20Wickets;
+  const rightWkts =
+    right.summary.testWickets + right.summary.odiWickets + right.summary.t20iWickets + right.summary.franchiseT20Wickets;
+
+  return renderEntityOgPng({
+    eyebrow: 'Multi-Format Head-to-Head Comparison',
+    badge: 'PLAYER COMPARISON',
+    subtitle: `${left.player.nationality} vs ${right.player.nationality}`,
+    title: `${left.player.fullName} vs ${right.player.fullName}`,
+    pills: [
+      `${left.player.fullName.split(' ').slice(-1)[0]}: ${left.summary.distinctT20Leagues} T20 Lgs`,
+      `${right.player.fullName.split(' ').slice(-1)[0]}: ${right.summary.distinctT20Leagues} T20 Lgs`,
+      `Tier ${left.summary.evidenceTier} vs Tier ${right.summary.evidenceTier}`,
+    ],
+    tiles: [
+      { label: 'Test Matches', value: `${left.summary.testMatches} vs ${right.summary.testMatches}` },
+      { label: 'ODI / T20I', value: `${left.summary.odiMatches + left.summary.t20iMatches} vs ${right.summary.odiMatches + right.summary.t20iMatches}` },
+      { label: 'Verified Runs', value: `${leftRuns.toLocaleString('en-US')} vs ${rightRuns.toLocaleString('en-US')}` },
+      { label: 'Verified Wickets', value: `${leftWkts.toLocaleString('en-US')} vs ${rightWkts.toLocaleString('en-US')}` },
+    ],
+    siteHost,
+  });
+}
+

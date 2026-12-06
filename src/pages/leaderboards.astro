@@ -1,0 +1,211 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { formatNumber, formatRoleLabel } from '../lib/format';
+import { getSiteUrl } from '../lib/seo';
+import type { LeaderboardEra, LeaderboardFormat, LeaderboardMetric } from '../lib/types';
+
+const validFormats: LeaderboardFormat[] = [
+  'all',
+  'test',
+  'odi',
+  't20i',
+  'franchise_t20',
+  'first_class',
+  'list_a',
+  'domestic_t20',
+  'ipl',
+  'wpl',
+  'bbl',
+  'county',
+  'shield',
+];
+const validMetrics: LeaderboardMetric[] = ['runs', 'wickets', 'matches', 'dismissals'];
+const validEras: LeaderboardEra[] = ['all', '2020s', '2010s', '2000s', 'pre2000'];
+
+const rawFormat = Astro.url.searchParams.get('format') || 'all';
+const rawMetric = Astro.url.searchParams.get('metric') || 'runs';
+const rawGender = Astro.url.searchParams.get('gender') || 'all';
+const rawEra = Astro.url.searchParams.get('era') || 'all';
+
+const format: LeaderboardFormat = validFormats.includes(rawFormat as LeaderboardFormat)
+  ? (rawFormat as LeaderboardFormat)
+  : 'all';
+const metric: LeaderboardMetric = validMetrics.includes(rawMetric as LeaderboardMetric)
+  ? (rawMetric as LeaderboardMetric)
+  : 'runs';
+const gender = (rawGender === 'men' || rawGender === 'women' ? rawGender : 'all') as 'all' | 'men' | 'women';
+const era: LeaderboardEra = validEras.includes(rawEra as LeaderboardEra) ? (rawEra as LeaderboardEra) : 'all';
+
+const hasFilters = Astro.url.searchParams.toString().length > 0;
+
+const repo = getRepository();
+const entries = await repo.getLeaderboard({ format, metric, gender, era, limit: 100 });
+
+const formatLabels: Record<LeaderboardFormat, string> = {
+  all: 'All Tracked Formats',
+  test: 'Test Matches',
+  odi: 'ODIs',
+  t20i: 'T20 Internationals',
+  franchise_t20: 'Global Franchise T20',
+  first_class: 'First-Class Domestic',
+  list_a: 'List A Domestic',
+  domestic_t20: 'Domestic T20',
+  ipl: 'IPL',
+  wpl: 'WPL',
+  bbl: 'Big Bash League (BBL)',
+  county: 'County Championship',
+  shield: 'Sheffield Shield',
+};
+
+const metricLabels: Record<LeaderboardMetric, string> = {
+  runs: 'Runs Scored',
+  wickets: 'Wickets Taken',
+  matches: 'Matches Played',
+  dismissals: 'Fielding & Keeping Dismissals',
+};
+
+const eraLabels: Record<LeaderboardEra, string> = {
+  all: 'All Eras',
+  '2020s': '2020s (2020–Present)',
+  '2010s': '2010s (2010–2019)',
+  '2000s': '2000s (2000–2009)',
+  pre2000: 'Pre-2000',
+};
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: `Cricket Leaderboards — ${formatLabels[format]} · ${metricLabels[metric]}`,
+  url: `${siteUrl}/leaderboards`,
+};
+---
+<BaseLayout
+  title={`Cricket Leaderboards — ${formatLabels[format]} ${metricLabels[metric]}`}
+  description="Evidence-backed all-time and era-filtered cricket leaderboards for runs, wickets, matches, and dismissals across Test, ODI, T20I, IPL, WPL, BBL, County Championship, and Sheffield Shield."
+  canonicalPath="/leaderboards"
+  noindex={hasFilters}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <span>Leaderboards</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Verified Cricsheet Totals · Multi-Format · Era-Filterable</div>
+    <h1>All-Time &amp; Format Leaderboards</h1>
+    <p>
+      Rank men’s and women’s cricketers by verified runs, wickets, caps, and dismissals across international formats, flagship T20 franchises, and First-Class domestic circuits. Zero extrapolated estimates — every total is summed directly from indexed match sheets.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatLabels[format]}</Badge>
+      <Badge variant="crimson">{metricLabels[metric]}</Badge>
+      <Badge variant="green">{eraLabels[era]}</Badge>
+      {entries.length >= 2 && (
+        <a class="badge badge-slate" href={`/compare?p1=${entries[0].slug}&p2=${entries[1].slug}`}>
+          Compare #1 vs #2 →
+        </a>
+      )}
+    </div>
+  </section>
+
+  <section class="card">
+    <form class="search-form" action="/leaderboards" method="get" style="max-width: 100%;">
+      <select name="format" aria-label="Filter by format or league">
+        {validFormats.map((f) => (
+          <option value={f} selected={f === format}>{formatLabels[f]}</option>
+        ))}
+      </select>
+      <select name="metric" aria-label="Rank by metric">
+        {validMetrics.map((m) => (
+          <option value={m} selected={m === metric}>{metricLabels[m]}</option>
+        ))}
+      </select>
+      <select name="gender" aria-label="Filter by gender">
+        <option value="all" selected={gender === 'all'}>Men’s &amp; Women’s</option>
+        <option value="men" selected={gender === 'men'}>Men’s Cricket</option>
+        <option value="women" selected={gender === 'women'}>Women’s Cricket</option>
+      </select>
+      <select name="era" aria-label="Filter by era">
+        {validEras.map((e) => (
+          <option value={e} selected={e === era}>{eraLabels[e]}</option>
+        ))}
+      </select>
+      <button class="btn btn-primary" type="submit">Apply Filters</button>
+    </form>
+
+    <div class="badge-row" style="margin-top: 0.9rem;">
+      <a class="badge badge-green" href="/leaderboards?format=test&metric=runs">Test Runs</a>
+      <a class="badge badge-green" href="/leaderboards?format=test&metric=wickets">Test Wickets</a>
+      <a class="badge badge-gold" href="/leaderboards?format=odi&metric=runs">ODI Runs</a>
+      <a class="badge badge-gold" href="/leaderboards?format=t20i&metric=runs">T20I Runs</a>
+      <a class="badge badge-crimson" href="/leaderboards?format=ipl&metric=runs">IPL Runs</a>
+      <a class="badge badge-crimson" href="/leaderboards?format=ipl&metric=wickets">IPL Wickets</a>
+      <a class="badge badge-crimson" href="/leaderboards?format=wpl&metric=runs&gender=women">WPL Leaders</a>
+      <a class="badge badge-slate" href="/leaderboards?format=franchise_t20&metric=wickets">Franchise T20 Wickets</a>
+      <a class="badge badge-slate" href="/leaderboards?format=county&metric=runs">County Championship</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2>Top {entries.length} · {formatLabels[format]} ({metricLabels[metric]})</h2>
+      <a href="/roles">Browse by Batting &amp; Bowling Role →</a>
+    </div>
+    {entries.length === 0 ? (
+      <p class="muted">No tracked stints match this exact combination of format, gender, and era.</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th class="num">#</th>
+              <th>Player</th>
+              <th>Nation</th>
+              <th>Span</th>
+              <th class="num">Mat</th>
+              <th class="num">Runs</th>
+              <th class="num">Wkts</th>
+              <th class="num">Dismissals</th>
+              <th>Tier</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr>
+                <td class="num" data-label="Rank"><strong>{e.rank}</strong></td>
+                <td data-label="Player">
+                  <a href={`/players/${e.slug}`}><strong>{e.fullName}</strong></a>
+                  <div class="muted" style="font-size: 0.8125rem;">
+                    {e.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(e.role)}
+                  </div>
+                </td>
+                <td data-label="Nation">
+                  {e.nationalTeamCodes[0] ? (
+                    <a href={`/nations/${e.nationalTeamCodes[0].toLowerCase()}`}>{e.nationality}</a>
+                  ) : (
+                    e.nationality
+                  )}
+                </td>
+                <td data-label="Span">{e.firstYear && e.lastYear ? `${e.firstYear}–${e.lastYear}` : '—'}</td>
+                <td class="num" data-label="Mat">{formatNumber(e.matches)}</td>
+                <td class="num" data-label="Runs">
+                  {metric === 'runs' ? <strong>{formatNumber(e.runs)}</strong> : formatNumber(e.runs)}
+                </td>
+                <td class="num" data-label="Wkts">
+                  {metric === 'wickets' ? <strong>{formatNumber(e.wickets)}</strong> : formatNumber(e.wickets)}
+                </td>
+                <td class="num" data-label="Dismissals">
+                  {metric === 'dismissals' ? <strong>{formatNumber(e.dismissals)}</strong> : formatNumber(e.dismissals)}
+                </td>
+                <td data-label="Tier"><Badge variant="slate">Tier {e.evidenceTier}</Badge></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</BaseLayout>

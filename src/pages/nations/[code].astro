@@ -21,6 +21,7 @@ const jsonLd = buildNationJsonLd(siteUrl, nation);
   title={`${nation.name} (${nation.code}) — Cricket Talent Pathways`}
   description={nation.summary}
   canonicalPath={`/nations/${nation.code.toLowerCase()}`}
+  ogImagePath={`/nations/${nation.code.toLowerCase()}/og.png`}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">

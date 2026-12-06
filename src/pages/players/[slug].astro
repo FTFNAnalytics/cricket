@@ -2,7 +2,9 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
 import PathwayTrail from '../../components/PathwayTrail.astro';
+import CareerTimelineChart from '../../components/CareerTimelineChart.astro';
 import { getRepository } from '../../lib/db';
+import { slugifySegment } from '../../lib/archetypes';
 import { HONOR_CATEGORIES } from '../../lib/seed-data';
 import { buildPersonJsonLd, getSiteUrl } from '../../lib/seo';
 import {
@@ -35,6 +37,14 @@ const [originClub, originSchool, relatedPlayers] = await Promise.all([
 ]);
 
 const honorSlugByType = new Map(HONOR_CATEGORIES.map((c) => [c.honorType, c.slug]));
+const roleSlugMap: Record<string, string> = {
+  wicketkeeper: 'wicketkeeper-batters',
+  batter: 'specialist-batters',
+  bowler: 'specialist-bowlers',
+  all_rounder: 'all-rounders',
+};
+const roleSlug = roleSlugMap[player.role] ?? 'all-rounders';
+const birthCitySlug = player.birthCity ? slugifySegment(player.birthCity) : '';
 const totalRuns = summary.testRuns + summary.odiRuns + summary.t20iRuns + summary.franchiseT20Runs;
 const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWickets + summary.franchiseT20Wickets;
 ---
@@ -75,6 +85,7 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
       )}
       {summary.isAssociateBreakthrough && <a class="badge badge-green" href="/associates">Associate Breakthrough</a>}
       {player.gender === 'women' && <a class="badge badge-gold" href="/womens-cricket">Women’s Hub</a>}
+      <a class="badge badge-slate" href={`/roles/${roleSlug}`}>{formatRoleLabel(player.role)} Hub</a>
       <Badge variant="slate">{formatEvidenceTierLabel(summary.evidenceTier)}</Badge>
     </div>
   </section>
@@ -104,6 +115,8 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
 
   <PathwayTrail player={player} originClub={originClub?.team} originSchool={originSchool?.team} />
 
+  <CareerTimelineChart stints={player.stints} summary={summary} />
+
   <section class="grid-2">
     <div class="card">
       <h2 style="margin-top: 0;">Biographical &amp; Identity Anchor</h2>
@@ -128,7 +141,16 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
         <dt class="muted"><strong>Birth Date</strong></dt>
         <dd style="margin: 0;">{player.birthDate ?? 'Not yet verified'}</dd>
         <dt class="muted"><strong>Birthplace</strong></dt>
-        <dd style="margin: 0;">{player.birthCity ? `${player.birthCity}${player.birthRegion ? `, ${player.birthRegion}` : ''}` : 'Not yet verified'}</dd>
+        <dd style="margin: 0;">
+          {player.birthCity ? (
+            <>
+              {birthCitySlug ? <a href={`/cities/${birthCitySlug}`}>{player.birthCity}</a> : player.birthCity}
+              {player.birthRegion ? `, ${player.birthRegion}` : ''}
+            </>
+          ) : (
+            'Not yet verified'
+          )}
+        </dd>
         <dt class="muted"><strong>Batting / Bowling</strong></dt>
         <dd style="margin: 0;">{player.battingHand ?? '—'} {player.bowlingStyle ? `· ${player.bowlingStyle}` : ''}</dd>
         {originClub && (
@@ -248,7 +270,7 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
                   {s.competitionSlug === 'icc-u19-world-cup' || s.competitionSlug === 'icc-womens-u19-t20-world-cup' ? (
                     <a href={`/world-cup/u19/${s.seasonStartYear}`}><strong>{s.seasonLabel}</strong></a>
                   ) : (
-                    s.seasonLabel
+                    <a href={`/competitions/${s.competitionSlug}/${slugifySegment(s.seasonLabel)}`}>{s.seasonLabel}</a>
                   )}
                 </td>
                 <td data-label="Format & Tier">

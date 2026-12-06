@@ -1,0 +1,107 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { formatNumber, formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
+import { getSiteUrl } from '../../lib/seo';
+
+const { slug } = Astro.params;
+const repo = getRepository();
+const detail = slug ? await repo.getCityBySlug(slug) : null;
+
+if (!detail) {
+  return new Response('City not found', { status: 404 });
+}
+
+const { entry, players, localSchoolsAndClubs } = detail;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: `${entry.city}, ${entry.country} — Cricketers & Talent Pathway Hub`,
+  url: `${siteUrl}/cities/${entry.slug}`,
+};
+---
+<BaseLayout
+  title={`${entry.city} Cricketers — Birthplace Talent Hub`}
+  description={`Verified international, Test, and Franchise T20 cricketers born in ${entry.city}, ${entry.country}, linked with local cricket schools and clubs.`}
+  canonicalPath={`/cities/${entry.slug}`}
+  ogImagePath={`/cities/${entry.slug}/og.png`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/cities">Birthplace Cities</a> / <span>{entry.city}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Birthplace Talent Factory · {entry.region ? `${entry.region}, ` : ''}{entry.country}</div>
+    <h1>{entry.city}</h1>
+    <p>
+      Verified men’s and women’s cricketers born in <strong>{entry.city}</strong> tracked across international Test, ODI, T20I, First-Class, and Franchise T20 circuits.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatNumber(entry.totalPlayers)} Tracked Players</Badge>
+      <Badge variant="crimson">{formatNumber(entry.testPlayers)} Test Caps</Badge>
+      <Badge variant="green">{formatNumber(entry.franchisePlayers)} Franchise T20 Pros</Badge>
+      <a class="badge badge-slate" href={`/cities?country=${encodeURIComponent(entry.country)}`}>
+        More {entry.country} Cities →
+      </a>
+      {players.length >= 2 && (
+        <a class="badge badge-gold" href={`/compare?p1=${players[0].slug}&p2=${players[1].slug}`}>
+          Compare Top 2 →
+        </a>
+      )}
+    </div>
+  </section>
+
+  {localSchoolsAndClubs.length > 0 && (
+    <section class="card">
+      <div class="section-header">
+        <h2>Schools &amp; Clubs Linked to {entry.city}-Born Players</h2>
+        <a href="/schools">All schools &amp; universities →</a>
+      </div>
+      <div class="badge-row">
+        {localSchoolsAndClubs.map((t) => (
+          <a class="badge badge-green" href={`/clubs/${t.slug}`}>
+            {t.name} ({formatTeamTypeLabel(t.teamType)})
+          </a>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Cricketers Born in {entry.city} ({players.length})</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Nation</th>
+            <th>Role</th>
+            <th class="num">Test / ODI / T20I</th>
+            <th class="num">Franchise T20</th>
+            <th>Badges</th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((p) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+              <td data-label="Nation">{p.nationality}</td>
+              <td data-label="Role">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</td>
+              <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+              <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+              <td data-label="Badges">
+                <div class="badge-row">
+                  {p.isAllFormat && <Badge variant="green">All-Format</Badge>}
+                  {p.distinctT20Leagues >= 4 && <Badge variant="gold">Globetrotter</Badge>}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

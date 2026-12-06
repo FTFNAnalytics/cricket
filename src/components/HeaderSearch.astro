@@ -1,0 +1,32 @@
+---
+interface Props {
+  idPrefix?: string;
+  placeholder?: string;
+}
+
+const {
+  idPrefix = 'header',
+  placeholder = 'Quick search players, leagues, schools, cities…',
+} = Astro.props;
+const inputId = `${idPrefix}-typeahead-input`;
+const listId = `${idPrefix}-typeahead-list`;
+---
+
+<div class="header-search-wrap" data-typeahead-root>
+  <form action="/search" method="get" role="search" class="header-search-form">
+    <input
+      id={inputId}
+      class="header-search-input"
+      type="search"
+      name="q"
+      autocomplete="off"
+      placeholder={placeholder}
+      aria-label="Quick search players, leagues, clubs, schools, nations, and cities"
+      aria-autocomplete="list"
+      aria-controls={listId}
+      aria-expanded="false"
+      data-typeahead-input
+    />
+  </form>
+  <div id={listId} class="typeahead-dropdown" role="listbox" hidden data-typeahead-list></div>
+</div>

@@ -1,0 +1,174 @@
+---
+import type { PlayerCareerSummary, PlayerRecord } from '../lib/types';
+import { formatNumber } from '../lib/format';
+
+interface Props {
+  stints: PlayerRecord['stints'];
+  summary: PlayerCareerSummary;
+}
+
+const { stints, summary } = Astro.props;
+
+interface YearBucket {
+  year: number;
+  intlMatches: number;
+  franchiseMatches: number;
+  domesticMatches: number;
+  totalMatches: number;
+  runs: number;
+  wickets: number;
+}
+
+const yearMap = new Map<number, YearBucket>();
+for (const s of stints) {
+  const yr = s.seasonStartYear;
+  if (!yr || yr < 1870 || yr > 2035) continue;
+  const bucket = yearMap.get(yr) ?? {
+    year: yr,
+    intlMatches: 0,
+    franchiseMatches: 0,
+    domesticMatches: 0,
+    totalMatches: 0,
+    runs: 0,
+    wickets: 0,
+  };
+  const m = Math.max(s.matches, 0);
+  if (s.format === 'test' || s.format === 'odi' || s.format === 't20i') {
+    bucket.intlMatches += m;
+  } else if (s.format === 'franchise_t20') {
+    bucket.franchiseMatches += m;
+  } else {
+    bucket.domesticMatches += m;
+  }
+  bucket.totalMatches += m;
+  bucket.runs += s.runs ?? 0;
+  bucket.wickets += s.wickets ?? 0;
+  yearMap.set(yr, bucket);
+}
+
+const timeline = Array.from(yearMap.values()).sort((a, b) => a.year - b.year);
+const maxMatches = Math.max(1, ...timeline.map((b) => b.totalMatches));
+
+// Format DNA horizontal split
+const domesticMatches = stints
+  .filter((s) => !['test', 'odi', 't20i', 'franchise_t20'].includes(s.format))
+  .reduce((acc, s) => acc + Math.max(s.matches, 0), 0);
+
+const splitSegments = [
+  { label: 'Test', value: summary.testMatches, color: '#991B1B' },
+  { label: 'ODI', value: summary.odiMatches, color: '#0F3D2E' },
+  { label: 'T20I', value: summary.t20iMatches, color: '#1F6F54' },
+  { label: 'Franchise T20', value: summary.franchiseT20Matches, color: '#C89B3C' },
+  { label: 'Domestic / Pathway', value: domesticMatches, color: '#5A6E66' },
+].filter((seg) => seg.value > 0);
+
+const totalTrackedMatches = Math.max(
+  1,
+  splitSegments.reduce((acc, s) => acc + s.value, 0),
+);
+
+const svgWidth = 760;
+const svgHeight = 200;
+const padLeft = 36;
+const padRight = 14;
+const padTop = 14;
+const padBottom = 34;
+const chartW = svgWidth - padLeft - padRight;
+const chartH = svgHeight - padTop - padBottom;
+const step = timeline.length > 0 ? chartW / timeline.length : chartW;
+const barW = Math.max(8, Math.min(34, step * 0.7));
+const labelEvery = timeline.length > 16 ? 3 : timeline.length > 10 ? 2 : 1;
+---
+
+{timeline.length > 0 && (
+  <section class="card" aria-label="Career trajectory and format split">
+    <div class="section-header">
+      <h2>Career Trajectory &amp; Multi-Format DNA</h2>
+      <span class="muted" style="font-size: 0.875rem;">
+        {timeline[0].year}–{timeline[timeline.length - 1].year} ({timeline.length} active seasons · {formatNumber(totalTrackedMatches)} matches)
+      </span>
+    </div>
+
+    <div style="margin-bottom: 1.25rem;">
+      <div class="dna-bar" role="img" aria-label="Career matches split across formats">
+        {splitSegments.map((seg) => {
+          const pct = (seg.value / totalTrackedMatches) * 100;
+          return (
+            <div
+              class="dna-segment"
+              style={`width: ${pct.toFixed(2)}%; background: ${seg.color};`}
+              title={`${seg.label}: ${formatNumber(seg.value)} matches (${Math.round(pct)}%)`}
+            />
+          );
+        })}
+      </div>
+      <div class="dna-legend">
+        {splitSegments.map((seg) => {
+          const pct = Math.round((seg.value / totalTrackedMatches) * 100);
+          return (
+            <span class="dna-legend-item">
+              <span class="dna-dot" style={`background: ${seg.color};`} aria-hidden="true" />
+              <strong>{seg.label}</strong>: {formatNumber(seg.value)} ({pct}%)
+            </span>
+          );
+        })}
+      </div>
+    </div>
+
+    <div class="timeline-chart-wrap">
+      <svg
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+        class="timeline-svg"
+        role="img"
+        aria-label={`Season-by-season matches chart from ${timeline[0].year} to ${timeline[timeline.length - 1].year}`}
+      >
+        {/* Horizontal gridlines */}
+        {[0, 0.5, 1].map((frac) => {
+          const y = padTop + chartH * (1 - frac);
+          const tickVal = Math.round(maxMatches * frac);
+          return (
+            <g>
+              <line x1={padLeft} y1={y} x2={svgWidth - padRight} y2={y} stroke="#d9d2c3" stroke-dasharray={frac === 0 ? 'none' : '3 3'} />
+              <text x={padLeft - 6} y={y + 4} text-anchor="end" font-size="12" fill="#4b5d56">
+                {tickVal}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Stacked yearly bars */}
+        {timeline.map((b, idx) => {
+          const cx = padLeft + idx * step + step / 2;
+          const x = cx - barW / 2;
+          const hDom = (b.domesticMatches / maxMatches) * chartH;
+          const hFran = (b.franchiseMatches / maxMatches) * chartH;
+          const hIntl = (b.intlMatches / maxMatches) * chartH;
+          const yDom = padTop + chartH - hDom;
+          const yFran = yDom - hFran;
+          const yIntl = yFran - hIntl;
+
+          return (
+            <g class="timeline-bar-group">
+              <title>
+                {`${b.year}: ${b.totalMatches} matches (Intl ${b.intlMatches}, Franchise T20 ${b.franchiseMatches}, Domestic ${b.domesticMatches}) · ${formatNumber(b.runs)} runs · ${formatNumber(b.wickets)} wkts`}
+              </title>
+              {hDom > 0 && <rect x={x} y={yDom} width={barW} height={hDom} fill="#5A6E66" rx="2" />}
+              {hFran > 0 && <rect x={x} y={yFran} width={barW} height={hFran} fill="#C89B3C" rx="2" />}
+              {hIntl > 0 && <rect x={x} y={yIntl} width={barW} height={hIntl} fill="#991B1B" rx="2" />}
+              {(idx % labelEvery === 0 || idx === timeline.length - 1) && (
+                <text x={cx} y={svgHeight - 10} text-anchor="middle" font-size="12" fill="#4b5d56">
+                  {b.year}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      <div class="dna-legend" style="margin-top: 0.5rem;">
+        <span class="dna-legend-item"><span class="dna-dot" style="background: #991B1B;" /> International (Test/ODI/T20I)</span>
+        <span class="dna-legend-item"><span class="dna-dot" style="background: #C89B3C;" /> Franchise T20</span>
+        <span class="dna-legend-item"><span class="dna-dot" style="background: #5A6E66;" /> Domestic / U19 / Pathway</span>
+      </div>
+    </div>
+  </section>
+)}

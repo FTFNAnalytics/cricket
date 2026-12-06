@@ -2,6 +2,7 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
 import { getRepository } from '../../lib/db';
+import { slugifySegment } from '../../lib/archetypes';
 import { buildCompetitionJsonLd, getSiteUrl } from '../../lib/seo';
 import { formatCoverageLabel, formatFormatLabel, formatNumber, formatRoleLabel, formatTierBadge } from '../../lib/format';
 
@@ -27,6 +28,7 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
   title={`${competition.name} — Seasons, Coverage & Alumni`}
   description={competition.description}
   canonicalPath={`/competitions/${competition.slug}`}
+  ogImagePath={`/competitions/${competition.slug}/og.png`}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -67,7 +69,7 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
   )}
 
   <section class="card">
-    <h2 style="margin-top: 0;">Season Coverage Ledger</h2>
+    <h2 style="margin-top: 0;">Season Coverage Ledger &amp; Scorecards</h2>
     <div class="table-wrap">
       <table class="data-table responsive-table">
         <thead>
@@ -82,7 +84,11 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
         <tbody>
           {competition.seasons.map((s) => (
             <tr>
-              <td data-label="Season"><strong>{s.seasonLabel}</strong></td>
+              <td data-label="Season">
+                <a href={`/competitions/${competition.slug}/${slugifySegment(s.seasonLabel)}`}>
+                  <strong>{s.seasonLabel} Scorecard →</strong>
+                </a>
+              </td>
               <td data-label="Coverage Status">
                 <Badge variant={s.coverageStatus === 'full_stats' ? 'green' : 'gold'}>
                   {formatCoverageLabel(s.coverageStatus)}

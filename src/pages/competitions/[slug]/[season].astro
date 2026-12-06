@@ -1,0 +1,204 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import Badge from '../../../components/Badge.astro';
+import { getRepository } from '../../../lib/db';
+import { formatCoverageLabel, formatFormatLabel, formatNumber, formatRoleLabel, formatTierBadge } from '../../../lib/format';
+import { getSiteUrl } from '../../../lib/seo';
+
+const { slug, season } = Astro.params;
+const repo = getRepository();
+const scorecard = slug && season ? await repo.getCompetitionSeason(slug, season) : null;
+
+if (!scorecard) {
+  return new Response('Competition season not found', { status: 404 });
+}
+
+const { competition } = scorecard;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SportsEvent',
+  name: `${competition.name} ${scorecard.seasonLabel}`,
+  url: `${siteUrl}/competitions/${competition.slug}/${scorecard.seasonSlug}`,
+};
+---
+<BaseLayout
+  title={`${competition.name} ${scorecard.seasonLabel} — Season Scorecard & Leaders`}
+  description={`Verified ${scorecard.seasonLabel} season scorecard for ${competition.name}: ${scorecard.matchesTracked} tracked matches, top run-scorers, top wicket-takers, and participating teams.`}
+  canonicalPath={`/competitions/${competition.slug}/${scorecard.seasonSlug}`}
+  ogImagePath={`/competitions/${competition.slug}/og.png`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/competitions">Competitions</a> /
+    <a href={`/competitions/${competition.slug}`}>{competition.name}</a> /
+    <span>{scorecard.seasonLabel}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{formatTierBadge(competition.tierLevel)} · {competition.country} · Season Scorecard</div>
+    <h1>{competition.name} — {scorecard.seasonLabel}</h1>
+    <p>
+      Verified season totals anchored to <code>{scorecard.sourceId}</code>. Status: <strong>{formatCoverageLabel(scorecard.coverageStatus)}</strong>.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatFormatLabel(competition.format)}</Badge>
+      <Badge variant={scorecard.coverageStatus === 'full_stats' ? 'green' : 'gold'}>
+        {formatCoverageLabel(scorecard.coverageStatus)}
+      </Badge>
+      <Badge variant="slate">{formatNumber(scorecard.matchesTracked)} Matches</Badge>
+      <Badge variant="slate">{formatNumber(scorecard.allPlayers.length)} Players Logged</Badge>
+      {scorecard.prevSeasonSlug && (
+        <a class="badge badge-slate" href={`/competitions/${competition.slug}/${scorecard.prevSeasonSlug}`}>← Previous Season</a>
+      )}
+      {scorecard.nextSeasonSlug && (
+        <a class="badge badge-gold" href={`/competitions/${competition.slug}/${scorecard.nextSeasonSlug}`}>Next Season →</a>
+      )}
+    </div>
+  </section>
+
+  {scorecard.allSeasonLinks.length > 1 && (
+    <section class="card">
+      <div class="section-header">
+        <h2>Jump to Season</h2>
+        <a href={`/competitions/${competition.slug}`}>All-time competition overview →</a>
+      </div>
+      <div class="badge-row">
+        {scorecard.allSeasonLinks.slice(0, 28).map((s) => (
+          <a
+            class={`badge ${s.seasonSlug === scorecard.seasonSlug ? 'badge-crimson' : 'badge-slate'}`}
+            href={`/competitions/${competition.slug}/${s.seasonSlug}`}
+          >
+            {s.seasonLabel}
+          </a>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <div class="grid-2">
+    <section class="card">
+      <h2 style="margin-top: 0;">Top Run-Scorers ({scorecard.seasonLabel})</h2>
+      {scorecard.topBatters.length === 0 ? (
+        <p class="muted">No batting totals recorded for this season slice ({formatCoverageLabel(scorecard.coverageStatus)}).</p>
+      ) : (
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>Team</th>
+                <th class="num">Mat</th>
+                <th class="num">Runs</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scorecard.topBatters.slice(0, 15).map((p) => (
+                <tr>
+                  <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                  <td data-label="Team"><a href={`/teams/${p.teamSlug}`}>{p.teamName}</a></td>
+                  <td class="num" data-label="Mat">{p.matches}</td>
+                  <td class="num" data-label="Runs"><strong>{formatNumber(p.runs)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top: 0;">Top Wicket-Takers ({scorecard.seasonLabel})</h2>
+      {scorecard.topBowlers.length === 0 ? (
+        <p class="muted">No bowling totals recorded for this season slice ({formatCoverageLabel(scorecard.coverageStatus)}).</p>
+      ) : (
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>Team</th>
+                <th class="num">Mat</th>
+                <th class="num">Wkts</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scorecard.topBowlers.slice(0, 15).map((p) => (
+                <tr>
+                  <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                  <td data-label="Team"><a href={`/teams/${p.teamSlug}`}>{p.teamName}</a></td>
+                  <td class="num" data-label="Mat">{p.matches}</td>
+                  <td class="num" data-label="Wkts"><strong>{formatNumber(p.wickets)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  </div>
+
+  {scorecard.teams.length > 0 && (
+    <section class="card">
+      <h2 style="margin-top: 0;">Participating Teams ({scorecard.teams.length})</h2>
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Team</th>
+              <th class="num">Players Used</th>
+              <th class="num">Aggregate Runs</th>
+              <th class="num">Aggregate Wickets</th>
+            </tr>
+          </thead>
+          <tbody>
+            {scorecard.teams.map((t) => (
+              <tr>
+                <td data-label="Team"><a href={`/teams/${t.teamSlug}?season=${encodeURIComponent(scorecard.seasonLabel)}`}><strong>{t.teamName}</strong></a></td>
+                <td class="num" data-label="Players Used">{t.playersCount}</td>
+                <td class="num" data-label="Aggregate Runs">{formatNumber(t.totalRuns)}</td>
+                <td class="num" data-label="Aggregate Wickets">{formatNumber(t.totalWickets)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+
+  <section class="card">
+    <h2 style="margin-top: 0;">All Verified Player Stints ({scorecard.allPlayers.length})</h2>
+    {scorecard.allPlayers.length === 0 ? (
+      <p class="muted">Individual player sheets are not yet linked for this season ({formatCoverageLabel(scorecard.coverageStatus)}).</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Team</th>
+              <th>Role</th>
+              <th class="num">Mat</th>
+              <th class="num">Runs</th>
+              <th class="num">Wkts</th>
+              <th class="num">Dismissals</th>
+            </tr>
+          </thead>
+          <tbody>
+            {scorecard.allPlayers.slice(0, 120).map((p) => (
+              <tr>
+                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                <td data-label="Team"><a href={`/teams/${p.teamSlug}`}>{p.teamName}</a></td>
+                <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                <td class="num" data-label="Mat">{p.matches}</td>
+                <td class="num" data-label="Runs">{formatNumber(p.runs)}</td>
+                <td class="num" data-label="Wkts">{formatNumber(p.wickets)}</td>
+                <td class="num" data-label="Dismissals">{formatNumber(p.dismissals)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</BaseLayout>
