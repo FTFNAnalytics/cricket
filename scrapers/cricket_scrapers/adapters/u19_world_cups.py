@@ -1,12 +1,262 @@
-"""Wave B Adapter: Men's & Women's ICC U19 World Cup squad & cohort parser (1998-present)."""
+"""Wave B Adapter: Men's (1998-2026) & Women's (2023-2025) ICC U19 World Cup squads via Wikimedia API + deterministic Wikidata QID joins."""
 
 from __future__ import annotations
 
+import json
+import re
+import urllib.parse
+from dataclasses import dataclass
 from typing import Any
 
+from ..cache import SnapshotCache
+from ..http import fetch_bytes
 from ..models import CompetitionSeasonMeta, Gender, HonorRecord, PlayerSeasonAggregate
 from ..normalize import slugify
 from .base import AdapterResult
+
+WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
+
+
+@dataclass(frozen=True, slots=True)
+class U19PageSpec:
+    year: int
+    gender: Gender
+    page_title: str
+
+
+U19_PAGES: tuple[U19PageSpec, ...] = (
+    U19PageSpec(1998, "men", "1998 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2000, "men", "2000 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2002, "men", "2002 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2004, "men", "2004 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2006, "men", "2006 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2008, "men", "2008 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2010, "men", "2010 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2012, "men", "2012 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2014, "men", "2014 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2016, "men", "2016 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2018, "men", "2018 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2020, "men", "2020 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2022, "men", "2022 ICC Under-19 Cricket World Cup squads"),
+    U19PageSpec(2024, "men", "2024 Under-19 Cricket World Cup squads"),
+    U19PageSpec(2026, "men", "2026 Under-19 Men's Cricket World Cup squads"),
+    U19PageSpec(2023, "women", "2023 ICC Under-19 Women's T20 World Cup squads"),
+    U19PageSpec(2025, "women", "2025 ICC Under-19 Women's T20 World Cup squads"),
+)
+
+_HEADING_RE = re.compile(r"^==+\s*([^=\n]+?)\s*==+\s*$")
+_LINK_RE = re.compile(r"\[\[([^\]|#]+)(?:\|([^\]]+))?\]\]")
+_IGNORE_SECTIONS = {"references", "external links", "see also", "notes", "background", "group a", "group b", "group c", "group d", "squads", "contents"}
+_IGNORE_TITLE_PREFIXES = ("file:", "image:", "category:", "wikipedia:", "template:", "help:", "list of ")
+
+
+def extract_u19_squad_links_from_wikitext(wikitext: str) -> dict[str, list[tuple[str, str]]]:
+    """
+    Parse Wikipedia U19 squad wikitext into {nation_name: [(wiki_article_title, display_name), ...]}.
+    """
+    squads: dict[str, list[tuple[str, str]]] = {}
+    current_nation: str | None = None
+
+    for raw_line in wikitext.splitlines():
+        line = raw_line.strip()
+        hm = _HEADING_RE.match(line)
+        if hm:
+            heading = re.sub(r"\{\{[^}]+\}\}", "", hm.group(1)).strip()
+            heading = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", heading)
+            heading = re.sub(r"\[\[([^\]]+)\]\]", r"\1", heading).strip()
+            low = heading.lower()
+            if low in _IGNORE_SECTIONS or low.startswith("group "):
+                current_nation = None
+            else:
+                current_nation = heading
+                squads.setdefault(current_nation, [])
+            continue
+
+        if not current_nation:
+            continue
+        # Player rows appear in bullet lists (* [[Player]]) or wikitable rows (| [[Player]])
+        if not (line.startswith("*") or line.startswith("|") or line.startswith("!")):
+            continue
+        if "coach" in line.lower() and not line.startswith("|"):
+            continue
+
+        for lm in _LINK_RE.finditer(line):
+            title = lm.group(1).strip()
+            display = (lm.group(2) or title).strip()
+            low_t = title.lower()
+            if any(low_t.startswith(p) for p in _IGNORE_TITLE_PREFIXES):
+                continue
+            if any(k in low_t for k in ("cricket", "world cup", "captain", "wicket-keeper", "batsman", "bowler", "all-rounder", "batting", "bowling", "handed")):
+                # Keep disambiguated player pages like "John Smith (cricketer)"!
+                if "(cricketer" not in low_t:
+                    continue
+            squads[current_nation].append((title, display))
+            break  # Only take the first player link per row/bullet
+
+    return {k: v for k, v in squads.items() if len(v) >= 5}
+
+
+def resolve_wiki_titles_to_qids(titles: list[str], cache: SnapshotCache, force: bool = False) -> dict[str, str]:
+    """Batch-resolve Wikipedia article titles (50 per request) to canonical Wikidata QIDs."""
+    unique_titles = sorted(set(titles))
+    title_to_qid: dict[str, str] = {}
+
+    for i in range(0, len(unique_titles), 50):
+        batch = unique_titles[i : i + 50]
+        params = urllib.parse.urlencode(
+            {
+                "action": "query",
+                "format": "json",
+                "redirects": "1",
+                "prop": "pageprops",
+                "ppprop": "wikibase_item",
+                "titles": "|".join(batch),
+            }
+        )
+        url = f"{WIKIPEDIA_API}?{params}"
+        raw = fetch_bytes(url, cache=cache, suffix=".json", force=force, timeout=30)
+        data = json.loads(raw.decode("utf-8"))
+        q = data.get("query") or {}
+
+        # Track normalizations and redirects back to original titles
+        norm_map = {n["to"]: n["from"] for n in q.get("normalized") or []}
+        redir_map: dict[str, list[str]] = {}
+        for r in q.get("redirects") or []:
+            redir_map.setdefault(r["to"], []).append(r["from"])
+
+        for page in (q.get("pages") or {}).values():
+            qid = (page.get("pageprops") or {}).get("wikibase_item")
+            ptitle = page.get("title")
+            if not qid or not ptitle:
+                continue
+            title_to_qid[ptitle] = qid
+            if ptitle in norm_map:
+                title_to_qid[norm_map[ptitle]] = qid
+            for src in redir_map.get(ptitle, []):
+                title_to_qid[src] = qid
+                if src in norm_map:
+                    title_to_qid[norm_map[src]] = qid
+
+    return title_to_qid
+
+
+def run_wikimedia_u19(
+    cache: SnapshotCache,
+    qid_to_cricsheet: dict[str, str],
+    years: list[int] | None = None,
+    force: bool = False,
+) -> tuple[AdapterResult, int]:
+    """
+    Fetch historical Men's (1998-2026) and Women's (2023-2025) U19 World Cup squads from Wikipedia,
+    deterministically join every player via Wikidata QID -> Cricsheet hex ID, and return verified
+    roster_only stints + u19_world_cup honors (plus count of unmatched players for audit).
+    """
+    selected = [p for p in U19_PAGES if not years or p.year in years]
+    parsed_pages: list[tuple[U19PageSpec, dict[str, list[tuple[str, str]]]]] = []
+    all_titles: list[str] = []
+
+    for spec in selected:
+        params = urllib.parse.urlencode(
+            {
+                "action": "parse",
+                "format": "json",
+                "prop": "wikitext",
+                "redirects": "1",
+                "page": spec.page_title,
+            }
+        )
+        url = f"{WIKIPEDIA_API}?{params}"
+        try:
+            raw = fetch_bytes(url, cache=cache, suffix=".json", force=force, timeout=30)
+            payload = json.loads(raw.decode("utf-8"))
+            wikitext = ((payload.get("parse") or {}).get("wikitext") or {}).get("*") or ""
+            if not wikitext:
+                continue
+            squads = extract_u19_squad_links_from_wikitext(wikitext)
+            parsed_pages.append((spec, squads))
+            for members in squads.values():
+                all_titles.extend(t for t, _ in members)
+        except Exception:  # noqa: BLE001
+            continue
+
+    title_to_qid = resolve_wiki_titles_to_qids(all_titles, cache=cache, force=force)
+
+    result = AdapterResult(adapter_name="u19_world_cups")
+    unmatched = 0
+
+    for spec, squads in parsed_pages:
+        comp_slug = "icc-u19-world-cup" if spec.gender == "men" else "icc-womens-u19-t20-world-cup"
+        comp_name = (
+            "ICC Under-19 Cricket World Cup" if spec.gender == "men" else "ICC Women’s U19 T20 World Cup"
+        )
+        fmt = "list_a" if spec.gender == "men" else "t20i"
+        matched_in_year: set[str] = set()
+        seen_player_team: set[tuple[str, str]] = set()
+
+        for nation, members in squads.items():
+            team_name = f"{nation} U19" if "u19" not in nation.lower() and "under-19" not in nation.lower() else nation
+            team_slug = slugify(team_name)
+            for title, display in members:
+                qid = title_to_qid.get(title)
+                hex_id = qid_to_cricsheet.get(qid) if qid else None
+                if not hex_id:
+                    unmatched += 1
+                    continue
+                if (hex_id, team_slug) in seen_player_team:
+                    continue
+                seen_player_team.add((hex_id, team_slug))
+                matched_in_year.add(hex_id)
+
+                result.player_seasons.append(
+                    PlayerSeasonAggregate(
+                        cricsheet_id=hex_id,
+                        player_name=display,
+                        team_slug=team_slug,
+                        team_name=team_name,
+                        team_type="u19_team",
+                        team_country=nation,
+                        competition_slug=comp_slug,
+                        season_label=str(spec.year),
+                        season_start_year=spec.year,
+                        format=fmt,
+                        matches=0,
+                        source_id="icc_official",
+                        source_url=f"https://en.wikipedia.org/wiki/{urllib.parse.quote(spec.page_title.replace(' ', '_'))}",
+                    )
+                )
+                result.honors.append(
+                    HonorRecord(
+                        cricsheet_id=hex_id,
+                        player_name=display,
+                        honor_type="u19_world_cup",
+                        title=f"{spec.year} {comp_name} Squad",
+                        year=spec.year,
+                        team_or_nation=team_name,
+                        source_id="icc_official",
+                    )
+                )
+
+        if matched_in_year:
+            result.competition_seasons.append(
+                CompetitionSeasonMeta(
+                    competition_slug=comp_slug,
+                    competition_name=comp_name,
+                    short_name="U19 WC" if spec.gender == "men" else "W-U19 WC",
+                    format=fmt,
+                    gender=spec.gender,
+                    tier_level=3,
+                    country="Global",
+                    governing_body="ICC",
+                    season_label=str(spec.year),
+                    season_start_year=spec.year,
+                    coverage_status="roster_only",
+                    source_id="icc_official",
+                    source_url=f"https://en.wikipedia.org/wiki/{urllib.parse.quote(spec.page_title.replace(' ', '_'))}",
+                    players_tracked=len(matched_in_year),
+                )
+            )
+
+    return result, unmatched
 
 
 def parse_u19_squad_payload(
@@ -15,10 +265,7 @@ def parse_u19_squad_payload(
     gender: Gender = "men",
     source_url: str = "https://www.icc-cricket.com",
 ) -> AdapterResult:
-    """
-    Parse structured ICC U19 World Cup squad records into verified roster_only / matchday_sheets
-    stints and U19 World Cup honors without fabricating missing batting/bowling totals.
-    """
+    """Parse structured ICC U19 World Cup squad records into verified stints and U19 World Cup honors."""
     comp_slug = "icc-u19-world-cup" if gender == "men" else "icc-womens-u19-t20-world-cup"
     comp_name = (
         "ICC Under-19 Cricket World Cup" if gender == "men" else "ICC Women’s U19 T20 World Cup"

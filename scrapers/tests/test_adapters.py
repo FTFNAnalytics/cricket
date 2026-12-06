@@ -165,6 +165,45 @@ class TestCricketAdapters(unittest.TestCase):
         self.assertEqual(found[0]["associate_codes"], ["NEP"])
         self.assertEqual(found[0]["franchise_leagues"], ["indian-premier-league"])
 
+    def test_cricsheet_final_honors_extractor(self) -> None:
+        from cricket_scrapers.adapters.cricsheet_honors import extract_final_winners
+
+        matches = [
+            {
+                "info": {
+                    "season": "2024",
+                    "dates": ["2024-06-29"],
+                    "event": {"name": "ICC Men's T20 World Cup", "stage": "Final"},
+                    "outcome": {"winner": "India"},
+                    "players": {"India": ["Virat Kohli", "Jasprit Bumrah"], "South Africa": ["Kagiso Rabada"]},
+                    "registry": {"people": {"Virat Kohli": "ba607b88", "Jasprit Bumrah": "462411b3", "Kagiso Rabada": "f90790b3"}},
+                }
+            }
+        ]
+        honors = extract_final_winners(matches, "world_cup_winner", "ICC Men’s T20 World Cup Winner")
+        self.assertEqual(len(honors), 2)
+        self.assertEqual({h.cricsheet_id for h in honors}, {"ba607b88", "462411b3"})
+        self.assertEqual(honors[0].year, 2024)
+
+    def test_u19_wikitext_parser(self) -> None:
+        from cricket_scrapers.adapters.u19_world_cups import extract_u19_squad_links_from_wikitext
+
+        sample = """
+== India ==
+* [[Virat Kohli]] (c)
+* [[Ravindra Jadeja]]
+* [[Manish Pandey]]
+* [[Siddarth Kaul]]
+* [[Shreevats Goswami]]
+== References ==
+* [[ESPNcricinfo]]
+"""
+        squads = extract_u19_squad_links_from_wikitext(sample)
+        self.assertIn("India", squads)
+        self.assertEqual(len(squads["India"]), 5)
+        self.assertEqual(squads["India"][0], ("Virat Kohli", "Virat Kohli"))
+        self.assertNotIn("References", squads)
+
 
 if __name__ == "__main__":
     unittest.main()

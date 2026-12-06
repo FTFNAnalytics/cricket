@@ -444,7 +444,7 @@ class PostgresLoader:
     def enrich_persons_from_stints(self) -> dict[str, int]:
         """
         Deterministically derive gender, national_team_codes, nationality, role, and is_all_format
-        from verified Cricsheet match stints so every ingested player has accurate metadata.
+        across all 12 ICC Full Members and 90+ Associate Nations from verified Cricsheet match stints.
         """
         code_map_sql = """
             CASE t.name
@@ -475,8 +475,48 @@ class PostgresLoader:
               WHEN 'Kenya' THEN 'KEN'
               WHEN 'Hong Kong' THEN 'HKG'
               WHEN 'Jersey' THEN 'JER'
+              WHEN 'Guernsey' THEN 'GUE'
               WHEN 'Thailand' THEN 'THA'
-              ELSE NULL
+              WHEN 'Bermuda' THEN 'BER'
+              WHEN 'Germany' THEN 'GER'
+              WHEN 'Italy' THEN 'ITA'
+              WHEN 'Japan' THEN 'JPN'
+              WHEN 'Nigeria' THEN 'NGA'
+              WHEN 'Rwanda' THEN 'RWA'
+              WHEN 'Malaysia' THEN 'MAL'
+              WHEN 'Kuwait' THEN 'KUW'
+              WHEN 'Qatar' THEN 'QAT'
+              WHEN 'Bahrain' THEN 'BHR'
+              WHEN 'Saudi Arabia' THEN 'KSA'
+              WHEN 'Denmark' THEN 'DEN'
+              WHEN 'Spain' THEN 'ESP'
+              WHEN 'Austria' THEN 'AUT'
+              WHEN 'Norway' THEN 'NOR'
+              WHEN 'Finland' THEN 'FIN'
+              WHEN 'Sweden' THEN 'SWE'
+              WHEN 'France' THEN 'FRA'
+              WHEN 'Belgium' THEN 'BEL'
+              WHEN 'Portugal' THEN 'POR'
+              WHEN 'Switzerland' THEN 'SUI'
+              WHEN 'Tanzania' THEN 'TAN'
+              WHEN 'Botswana' THEN 'BOT'
+              WHEN 'Ghana' THEN 'GHA'
+              WHEN 'Malawi' THEN 'MAW'
+              WHEN 'Sierra Leone' THEN 'SLE'
+              WHEN 'Vanuatu' THEN 'VAN'
+              WHEN 'Fiji' THEN 'FIJ'
+              WHEN 'Samoa' THEN 'SAM'
+              WHEN 'Indonesia' THEN 'IDN'
+              WHEN 'Philippines' THEN 'PHI'
+              WHEN 'South Korea' THEN 'KOR'
+              WHEN 'China' THEN 'CHN'
+              WHEN 'Bhutan' THEN 'BHU'
+              WHEN 'Maldives' THEN 'MDV'
+              WHEN 'Argentina' THEN 'ARG'
+              WHEN 'Brazil' THEN 'BRA'
+              WHEN 'Cayman Islands' THEN 'CAY'
+              WHEN 'Isle of Man' THEN 'IOM'
+              ELSE UPPER(LEFT(REGEXP_REPLACE(t.name, '[^A-Za-z]', '', 'g'), 3))
             END
         """
         stats: dict[str, int] = {}
@@ -496,13 +536,13 @@ class PostgresLoader:
             )
             stats["women_tagged"] = cur.rowcount
 
-            # 2. Derive national_team_codes and primary nationality from Test/ODI/T20I national team appearances
+            # 2. Derive national_team_codes and primary nationality across all 100+ ICC nations
             cur.execute(
                 f"""
                 WITH intl_teams AS (
                   SELECT
                     ps.person_id,
-                    ARRAY_AGG(DISTINCT code ORDER BY code) FILTER (WHERE code IS NOT NULL) AS codes,
+                    ARRAY_AGG(DISTINCT code ORDER BY code) FILTER (WHERE code IS NOT NULL AND code <> '') AS codes,
                     (ARRAY_AGG(
                       CASE WHEN t.name = 'United States of America' THEN 'United States' ELSE t.name END
                       ORDER BY ps.season_start_year DESC
@@ -512,6 +552,8 @@ class PostgresLoader:
                   CROSS JOIN LATERAL (SELECT {code_map_sql} AS code) m
                   WHERE ps.format IN ('test', 'odi', 't20i')
                     AND t.team_type = 'national_team'
+                    AND t.name NOT ILIKE '%XI%'
+                    AND t.name NOT ILIKE '%U19%'
                     AND m.code IS NOT NULL
                   GROUP BY ps.person_id
                 )
@@ -579,18 +621,47 @@ class PostgresLoader:
             conn.commit()
         return stats
 
-    def fetch_wikidata_enrichment_targets(self, limit: int = 200) -> dict[str, str]:
-        """Return {wikidata_qid: cricsheet_id} for indexable players missing birth_date or birth_city."""
+    def fetch_cricinfo_to_cricsheet_map(self) -> dict[str, str]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT w.external_id AS qid, c.external_id AS cricsheet_id
+                SELECT ci.external_id, c.external_id
+                FROM person_external_ids ci
+                JOIN person_external_ids c ON c.person_id = ci.person_id AND c.source_id = 'cricsheet'
+                WHERE ci.source_id = 'cricinfo_key'
+                """
+            )
+            return {str(r[0]): str(r[1]) for r in cur.fetchall()}
+
+    def fetch_qid_to_cricsheet_map(self) -> dict[str, str]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT w.external_id, c.external_id
+                FROM person_external_ids w
+                JOIN person_external_ids c ON c.person_id = w.person_id AND c.source_id = 'cricsheet'
+                WHERE w.source_id = 'wikidata'
+                """
+            )
+            return {str(r[0]): str(r[1]) for r in cur.fetchall()}
+
+    def fetch_wikidata_cricinfo_targets(self, limit: int = 240, only_without_qid: bool = False) -> dict[str, str]:
+        """Return {cricinfo_id: cricsheet_id} for indexable players missing Wikidata bio/QID."""
+        extra_filter = (
+            "AND NOT EXISTS (SELECT 1 FROM person_external_ids w WHERE w.person_id = p.id AND w.source_id = 'wikidata')"
+            if only_without_qid
+            else "AND (p.birth_date IS NULL OR p.birth_city IS NULL)"
+        )
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT ci.external_id AS cricinfo_id, c.external_id AS cricsheet_id
                 FROM mv_player_career_summary pcs
                 JOIN persons p ON p.id = pcs.person_id
-                JOIN person_external_ids w ON w.person_id = p.id AND w.source_id = 'wikidata'
+                JOIN person_external_ids ci ON ci.person_id = p.id AND ci.source_id = 'cricinfo_key'
                 JOIN person_external_ids c ON c.person_id = p.id AND c.source_id = 'cricsheet'
                 WHERE pcs.is_indexable = TRUE
-                  AND (p.birth_date IS NULL OR p.birth_city IS NULL)
+                  {extra_filter}
                 ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.t20i_matches + pcs.franchise_t20_matches) DESC
                 LIMIT %s
                 """,
@@ -598,24 +669,131 @@ class PostgresLoader:
             )
             return {str(row[0]): str(row[1]) for row in cur.fetchall()}
 
-    def fetch_wikidata_cricinfo_targets(self, limit: int = 240) -> dict[str, str]:
-        """Return {cricinfo_id: cricsheet_id} for top indexable players missing birth_date or birth_city."""
+    def apply_school_links(self, school_links: Iterable[object]) -> dict[str, int]:
+        """Insert verified school/university teams and link persons.origin_school_id via cricinfo_key."""
+        links = list(school_links)
+        if not links:
+            return {"schools_created": 0, "persons_linked": 0}
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT ci.external_id AS cricinfo_id, c.external_id AS cricsheet_id
-                FROM mv_player_career_summary pcs
-                JOIN persons p ON p.id = pcs.person_id
-                JOIN person_external_ids ci ON ci.person_id = p.id AND ci.source_id = 'cricinfo_key'
-                JOIN person_external_ids c ON c.person_id = p.id AND c.source_id = 'cricsheet'
-                WHERE pcs.is_indexable = TRUE
-                  AND (p.birth_date IS NULL OR p.birth_city IS NULL)
-                ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.t20i_matches + pcs.franchise_t20_matches) DESC
-                LIMIT %s
-                """,
-                (limit,),
+                CREATE TEMP TABLE _stg_schools (
+                  cricinfo_id TEXT NOT NULL,
+                  school_slug TEXT NOT NULL,
+                  school_name TEXT NOT NULL,
+                  team_type TEXT NOT NULL,
+                  country TEXT NOT NULL
+                ) ON COMMIT DROP
+                """
             )
-            return {str(row[0]): str(row[1]) for row in cur.fetchall()}
+            with cur.copy("COPY _stg_schools (cricinfo_id, school_slug, school_name, team_type, country) FROM STDIN") as copy:
+                for sl in links:
+                    copy.write_row((sl.cricinfo_id, sl.school_slug, sl.school_name, sl.team_type, sl.country))  # type: ignore[attr-defined]
+
+            # Keep only rows matching players in our DB
+            cur.execute(
+                """
+                INSERT INTO teams (slug, name, short_name, team_type, country)
+                SELECT DISTINCT s.school_slug, s.school_name, LEFT(s.school_name, 16), s.team_type, s.country
+                FROM _stg_schools s
+                JOIN person_external_ids pei ON pei.source_id = 'cricinfo_key' AND pei.external_id = s.cricinfo_id
+                ON CONFLICT (slug) DO NOTHING
+                """
+            )
+            schools_created = cur.rowcount
+
+            cur.execute(
+                """
+                UPDATE persons p
+                SET origin_school_id = t.id, updated_at = NOW()
+                FROM _stg_schools s
+                JOIN person_external_ids pei ON pei.source_id = 'cricinfo_key' AND pei.external_id = s.cricinfo_id
+                JOIN teams t ON t.slug = s.school_slug
+                WHERE p.id = pei.person_id
+                  AND p.origin_school_id IS NULL
+                """
+            )
+            persons_linked = cur.rowcount
+            conn.commit()
+        return {"schools_created": schools_created, "persons_linked": persons_linked}
+
+    def apply_club_affiliations(
+        self,
+        affiliations: Iterable[object],
+        metas: Iterable[CompetitionSeasonMeta],
+    ) -> dict[str, int]:
+        """Insert verified Ranji/A-Team/Grade Club teams, link origin_club_id, and create roster_only stints."""
+        items = list(affiliations)
+        self.upsert_competition_seasons(metas)
+        if not items:
+            return {"teams_created": 0, "origin_clubs_linked": 0, "roster_stints_created": 0}
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TEMP TABLE _stg_aff (
+                  cricinfo_id TEXT NOT NULL,
+                  team_slug TEXT NOT NULL,
+                  team_name TEXT NOT NULL,
+                  team_type TEXT NOT NULL,
+                  country TEXT NOT NULL,
+                  competition_slug TEXT
+                ) ON COMMIT DROP
+                """
+            )
+            with cur.copy("COPY _stg_aff (cricinfo_id, team_slug, team_name, team_type, country, competition_slug) FROM STDIN") as copy:
+                for a in items:
+                    copy.write_row((a.cricinfo_id, a.team_slug, a.team_name, a.team_type, a.country, a.competition_slug))  # type: ignore[attr-defined]
+
+            cur.execute(
+                """
+                INSERT INTO teams (slug, name, short_name, team_type, country)
+                SELECT DISTINCT s.team_slug, s.team_name, LEFT(s.team_name, 16), s.team_type, s.country
+                FROM _stg_aff s
+                JOIN person_external_ids pei ON pei.source_id = 'cricinfo_key' AND pei.external_id = s.cricinfo_id
+                ON CONFLICT (slug) DO NOTHING
+                """
+            )
+            teams_created = cur.rowcount
+
+            cur.execute(
+                """
+                UPDATE persons p
+                SET origin_club_id = t.id, updated_at = NOW()
+                FROM _stg_aff s
+                JOIN person_external_ids pei ON pei.source_id = 'cricinfo_key' AND pei.external_id = s.cricinfo_id
+                JOIN teams t ON t.slug = s.team_slug
+                WHERE p.id = pei.person_id
+                  AND s.team_type = 'grade_club'
+                  AND p.origin_club_id IS NULL
+                """
+            )
+            clubs_linked = cur.rowcount
+
+            cur.execute(
+                """
+                INSERT INTO player_seasons (
+                  person_id, competition_id, competition_season_id, team_id,
+                  season_label, season_start_year, format, matches, source_id, source_url
+                )
+                SELECT DISTINCT
+                  pei.person_id, c.id, cs.id, t.id,
+                  cs.season_label, cs.season_start_year, c.format, 0, 'wikidata', 'https://www.wikidata.org'
+                FROM _stg_aff s
+                JOIN person_external_ids pei ON pei.source_id = 'cricinfo_key' AND pei.external_id = s.cricinfo_id
+                JOIN competitions c ON c.slug = s.competition_slug
+                JOIN competition_seasons cs ON cs.competition_id = c.id AND cs.season_label = 'Career Roster (Wikidata)'
+                JOIN teams t ON t.slug = s.team_slug
+                WHERE s.competition_slug IS NOT NULL
+                ON CONFLICT (person_id, competition_season_id, team_id) DO NOTHING
+                """
+            )
+            stints_created = cur.rowcount
+            conn.commit()
+        return {
+            "teams_created": teams_created,
+            "origin_clubs_linked": clubs_linked,
+            "roster_stints_created": stints_created,
+        }
 
     def refresh_materialized_views(self) -> None:
         with self._connect() as conn, conn.cursor() as cur:
