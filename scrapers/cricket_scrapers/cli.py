@@ -31,6 +31,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("DATABASE_URL", ""),
         help="PostgreSQL connection string (omit for dry-run)",
     )
+    parser.add_argument("--bundles", nargs="*", help="Filter international bundle keys (e.g. tests_male odis_female)")
+    parser.add_argument("--leagues", nargs="*", help="Filter franchise league keys (e.g. ipl wpl bbl mlc)")
+    parser.add_argument("--circuits", nargs="*", help="Filter domestic circuit keys (e.g. sheffield_shield county_championship)")
     parser.add_argument("--force", action="store_true", help="Force re-download ignoring snapshot cache")
     parser.add_argument("--dry-run", action="store_true", help="Parse & aggregate without writing to PostgreSQL")
     return parser
@@ -44,11 +47,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.wave in {"people", "all"}:
         results.append(cricsheet_people.run(cache=cache, force=args.force))
     if args.wave in {"intl", "all"}:
-        results.append(cricsheet_intl.run(cache=cache, force=args.force))
+        results.append(cricsheet_intl.run(cache=cache, bundles=args.bundles, force=args.force))
     if args.wave in {"franchises", "all"}:
-        results.append(cricsheet_franchises.run(cache=cache, force=args.force))
+        results.append(cricsheet_franchises.run(cache=cache, leagues=args.leagues, force=args.force))
     if args.wave in {"domestic", "all"}:
-        results.append(cricsheet_domestic.run(cache=cache, force=args.force))
+        results.append(cricsheet_domestic.run(cache=cache, circuits=args.circuits, force=args.force))
 
     for res in results:
         print(

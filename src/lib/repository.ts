@@ -75,6 +75,10 @@ export function summarizePlayer(player: PlayerRecord): PlayerCareerSummary {
   const isDualNational = player.nationalTeamCodes.length >= 2;
   const isAllFormat =
     player.isAllFormat || (testMatches > 0 && odiMatches > 0 && t20iMatches > 0);
+  const assocCodes = new Set(['USA', 'NEP', 'NED', 'SCO', 'NAM', 'CAN', 'SIN', 'UAE', 'OMA', 'PNG', 'AFG', 'IRE']);
+  const isAssociateBreakthrough =
+    Boolean(player.isAssociateBreakthrough) ||
+    (player.nationalTeamCodes.some((c) => assocCodes.has(c)) && franchiseT20Matches > 0);
 
   return {
     slug: player.slug,
@@ -105,7 +109,7 @@ export function summarizePlayer(player: PlayerRecord): PlayerCareerSummary {
     isIndexable: player.stints.length > 0,
     isAllFormat,
     isDualNational,
-    isAssociateBreakthrough: Boolean(player.isAssociateBreakthrough),
+    isAssociateBreakthrough,
     originClubSlug: player.originClubSlug,
     originSchoolSlug: player.originSchoolSlug,
   };
@@ -514,7 +518,14 @@ export class PostgresCricketRepository implements CricketRepository {
 
   async getPlayerBySlug(slug: string) {
     try {
-      const { rows } = await this.pool.query(`SELECT * FROM persons WHERE slug = $1 LIMIT 1`, [slug]);
+      const { rows } = await this.pool.query(
+        `SELECT p.*, oc.slug AS origin_club_slug, os.slug AS origin_school_slug
+         FROM persons p
+         LEFT JOIN teams oc ON oc.id = p.origin_club_id
+         LEFT JOIN teams os ON os.id = p.origin_school_id
+         WHERE p.slug = $1 LIMIT 1`,
+        [slug],
+      );
       if (rows.length === 0) return this.fallback.getPlayerBySlug(slug);
       const p = rows[0];
       const stintsRes = await this.pool.query(
@@ -556,6 +567,8 @@ export class PostgresCricketRepository implements CricketRepository {
         battingHand: p.batting_hand ?? undefined,
         bowlingStyle: p.bowling_style ?? undefined,
         isAllFormat: Boolean(p.is_all_format),
+        originClubSlug: p.origin_club_slug ?? undefined,
+        originSchoolSlug: p.origin_school_slug ?? undefined,
         externalIds,
         pathwaySummary: `${p.full_name} (${p.nationality}) — verified multi-format cricket pathway profile.`,
         honors: honorsRes.rows.map((h) => ({
@@ -600,20 +613,176 @@ export class PostgresCricketRepository implements CricketRepository {
     }
   }
 
-  async listCompetitions() {
-    return this.fallback.listCompetitions();
+  private mapSummaryRow(r: Record<string, unknown>, leagueCodes: string[] = []): PlayerCareerSummary {
+    const teamCodes = Array.isArray(r.national_team_codes) ? (r.national_team_codes as string[]) : [];
+    const testM = Number(r.test_matches ?? 0);
+    const odiM = Number(r.odi_matches ?? 0);
+    const t20iM = Number(r.t20i_matches ?? 0);
+    const assocCodes = new Set(['USA', 'NEP', 'NED', 'SCO', 'NAM', 'CAN', 'SIN', 'UAE', 'OMA', 'PNG', 'AFG', 'IRE']);
+    return {
+      slug: String(r.slug),
+      fullName: String(r.full_name),
+      nationality: String(r.nationality ?? 'Unknown'),
+      nationalTeamCodes: teamCodes,
+      gender: (r.gender === 'women' ? 'women' : 'men') as PlayerCareerSummary['gender'],
+      role: (r.role ?? 'all_rounder') as PlayerCareerSummary['role'],
+      totalStints: Number(r.total_stints ?? 0),
+      formatsPlayed: Array.isArray(r.formats_played) ? (r.formats_played as CricketFormat[]) : [],
+      highestTierReached: Number(r.highest_tier_reached ?? 5),
+      testMatches: testM,
+      testRuns: Number(r.test_runs ?? 0),
+      testWickets: Number(r.test_wickets ?? 0),
+      odiMatches: odiM,
+      odiRuns: Number(r.odi_runs ?? 0),
+      odiWickets: Number(r.odi_wickets ?? 0),
+      t20iMatches: t20iM,
+      t20iRuns: Number(r.t20i_runs ?? 0),
+      t20iWickets: Number(r.t20i_wickets ?? 0),
+      franchiseT20Matches: Number(r.franchise_t20_matches ?? 0),
+      franchiseT20Runs: Number(r.franchise_t20_runs ?? 0),
+      franchiseT20Wickets: Number(r.franchise_t20_wickets ?? 0),
+      distinctT20Leagues: Number(r.distinct_t20_leagues ?? 0),
+      distinctT20Countries: Number(r.distinct_t20_countries ?? 0),
+      t20LeagueCodes: leagueCodes,
+      evidenceTier: (r.evidence_tier ?? 'D') as EvidenceTier,
+      isIndexable: Boolean(r.is_indexable),
+      isAllFormat: testM > 0 && odiM > 0 && t20iM > 0,
+      isDualNational: teamCodes.length >= 2,
+      isAssociateBreakthrough:
+        teamCodes.some((c) => assocCodes.has(c)) && Number(r.franchise_t20_matches ?? 0) > 0,
+    };
+  }
+
+  async listCompetitions(): Promise<CompetitionRecord[]> {
+    try {
+      const { rows: compRows } = await this.pool.query(
+        `SELECT id, slug, name, short_name, format, gender, tier_level, country, governing_body, official_url, description_md
+         FROM competitions ORDER BY tier_level ASC, name ASC`,
+      );
+      if (compRows.length === 0) return this.fallback.listCompetitions();
+
+      const { rows: seasonRows } = await this.pool.query(
+        `SELECT competition_id, season_label, season_start_year, coverage_status, matches_tracked, players_tracked, source_id, source_url
+         FROM competition_seasons ORDER BY season_start_year DESC, season_label DESC`,
+      );
+      const seasonsByComp = new Map<string, CompetitionRecord['seasons']>();
+      for (const s of seasonRows) {
+        const list = seasonsByComp.get(s.competition_id) ?? [];
+        list.push({
+          seasonLabel: s.season_label,
+          seasonStartYear: Number(s.season_start_year),
+          coverageStatus: s.coverage_status,
+          matchesTracked: Number(s.matches_tracked),
+          playersTracked: Number(s.players_tracked),
+          sourceId: s.source_id ?? 'cricsheet',
+          sourceUrl: s.source_url ?? undefined,
+        });
+        seasonsByComp.set(s.competition_id, list);
+      }
+
+      return compRows.map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        name: c.name,
+        shortName: c.short_name ?? c.name,
+        format: c.format,
+        gender: c.gender,
+        tierLevel: Number(c.tier_level) as 1 | 2 | 3 | 4 | 5,
+        country: c.country,
+        governingBody: c.governing_body ?? 'ICC',
+        officialUrl: c.official_url ?? undefined,
+        description: c.description_md ?? `${c.name} (${c.country})`,
+        seasons: seasonsByComp.get(c.id) ?? [],
+      }));
+    } catch {
+      return this.fallback.listCompetitions();
+    }
   }
 
   async getCompetitionBySlug(slug: string) {
-    return this.fallback.getCompetitionBySlug(slug);
+    try {
+      const all = await this.listCompetitions();
+      const competition = all.find((c) => c.slug === slug);
+      if (!competition) return this.fallback.getCompetitionBySlug(slug);
+
+      const { rows } = await this.pool.query(
+        `SELECT DISTINCT pcs.*
+         FROM mv_player_career_summary pcs
+         JOIN player_seasons ps ON ps.person_id = pcs.person_id
+         WHERE ps.competition_id = $1
+         ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.franchise_t20_matches) DESC
+         LIMIT 100`,
+        [competition.id],
+      );
+      return {
+        competition,
+        alumni: rows.map((r) => this.mapSummaryRow(r)),
+      };
+    } catch {
+      return this.fallback.getCompetitionBySlug(slug);
+    }
   }
 
-  async listTeams(types?: TeamRecord['teamType'][]) {
-    return this.fallback.listTeams(types);
+  async listTeams(types?: TeamRecord['teamType'][]): Promise<TeamRecord[]> {
+    try {
+      const query =
+        types && types.length > 0
+          ? { text: `SELECT * FROM teams WHERE team_type = ANY($1) ORDER BY name ASC`, values: [types] }
+          : { text: `SELECT * FROM teams ORDER BY name ASC`, values: [] };
+      const { rows } = await this.pool.query(query);
+      if (rows.length === 0) return this.fallback.listTeams(types);
+      return rows.map((t) => ({
+        id: t.id,
+        slug: t.slug,
+        name: t.name,
+        shortName: t.short_name ?? t.name.slice(0, 8),
+        teamType: t.team_type,
+        country: t.country,
+        region: t.region ?? undefined,
+        boardBody: t.board_body ?? undefined,
+        foundedYear: t.founded_year ? Number(t.founded_year) : undefined,
+        officialUrl: t.official_url ?? undefined,
+        summary: `${t.name} (${t.country}) — tracked cricket squad & talent pathway node.`,
+      }));
+    } catch {
+      return this.fallback.listTeams(types);
+    }
   }
 
   async getTeamBySlug(slug: string) {
-    return this.fallback.getTeamBySlug(slug);
+    try {
+      const { rows } = await this.pool.query(`SELECT * FROM teams WHERE slug = $1 LIMIT 1`, [slug]);
+      if (rows.length === 0) return this.fallback.getTeamBySlug(slug);
+      const t = rows[0];
+      const { rows: alumniRows } = await this.pool.query(
+        `SELECT DISTINCT pcs.*
+         FROM mv_player_career_summary pcs
+         JOIN persons p ON p.id = pcs.person_id
+         LEFT JOIN player_seasons ps ON ps.person_id = p.id
+         WHERE ps.team_id = $1 OR p.origin_club_id = $1 OR p.origin_school_id = $1
+         ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.franchise_t20_matches) DESC
+         LIMIT 100`,
+        [t.id],
+      );
+      return {
+        team: {
+          id: t.id,
+          slug: t.slug,
+          name: t.name,
+          shortName: t.short_name ?? t.name.slice(0, 8),
+          teamType: t.team_type,
+          country: t.country,
+          region: t.region ?? undefined,
+          boardBody: t.board_body ?? undefined,
+          foundedYear: t.founded_year ? Number(t.founded_year) : undefined,
+          officialUrl: t.official_url ?? undefined,
+          summary: `${t.name} (${t.country}) — verified roster & pathway alumni.`,
+        },
+        alumni: alumniRows.map((r) => this.mapSummaryRow(r)),
+      };
+    } catch {
+      return this.fallback.getTeamBySlug(slug);
+    }
   }
 
   async listNations() {
@@ -640,33 +809,162 @@ export class PostgresCricketRepository implements CricketRepository {
     return this.fallback.getU19Cohort(year);
   }
 
-  async getGlobetrotters(minLeagues = 3) {
-    return this.fallback.getGlobetrotters(minLeagues);
+  async getGlobetrotters(minLeagues = 3): Promise<PlayerCareerSummary[]> {
+    try {
+      const { rows } = await this.pool.query(
+        `SELECT g.league_codes, pcs.*
+         FROM mv_t20_globetrotters g
+         JOIN mv_player_career_summary pcs ON pcs.person_id = g.person_id
+         WHERE g.distinct_t20_leagues >= $1
+         ORDER BY g.distinct_t20_leagues DESC, g.franchise_t20_matches DESC
+         LIMIT 100`,
+        [minLeagues],
+      );
+      if (rows.length === 0) return this.fallback.getGlobetrotters(minLeagues);
+      return rows.map((r) =>
+        this.mapSummaryRow(r, Array.isArray(r.league_codes) ? (r.league_codes as string[]) : []),
+      );
+    } catch {
+      return this.fallback.getGlobetrotters(minLeagues);
+    }
   }
 
   async getMultiFormatAndDualNationals() {
-    return this.fallback.getMultiFormatAndDualNationals();
+    try {
+      const { rows } = await this.pool.query(
+        `SELECT af.has_all_three_intl, af.is_dual_national, pcs.*
+         FROM mv_all_format_players af
+         JOIN mv_player_career_summary pcs ON pcs.person_id = af.person_id
+         ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.t20i_matches) DESC
+         LIMIT 150`,
+      );
+      if (rows.length === 0) return this.fallback.getMultiFormatAndDualNationals();
+      return {
+        allFormat: rows.filter((r) => r.has_all_three_intl).map((r) => this.mapSummaryRow(r)),
+        dualNationals: rows.filter((r) => r.is_dual_national).map((r) => this.mapSummaryRow(r)),
+      };
+    } catch {
+      return this.fallback.getMultiFormatAndDualNationals();
+    }
   }
 
   async getAssociateBreakthroughs() {
     return this.fallback.getAssociateBreakthroughs();
   }
 
-  async getFeederRankings() {
-    return this.fallback.getFeederRankings();
+  async getFeederRankings(): Promise<FeederRankingEntry[]> {
+    try {
+      const { rows } = await this.pool.query(
+        `SELECT ta.*, t.short_name, t.region, t.board_body, t.founded_year
+         FROM mv_team_alumni ta
+         JOIN teams t ON t.id = ta.team_id
+         WHERE ta.team_type IN ('grade_club', 'school', 'academy', 'domestic_state', 'county', 'university')
+           AND ta.total_alumni > 0
+         ORDER BY ta.international_graduates DESC, ta.test_graduates DESC, ta.total_alumni DESC
+         LIMIT 50`,
+      );
+      if (rows.length === 0) return this.fallback.getFeederRankings();
+
+      const entries: FeederRankingEntry[] = [];
+      for (const r of rows) {
+        const { rows: alumniRows } = await this.pool.query(
+          `SELECT DISTINCT pcs.*
+           FROM mv_player_career_summary pcs
+           JOIN persons p ON p.id = pcs.person_id
+           LEFT JOIN player_seasons ps ON ps.person_id = p.id
+           WHERE ps.team_id = $1 OR p.origin_club_id = $1 OR p.origin_school_id = $1
+           ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.franchise_t20_matches) DESC
+           LIMIT 5`,
+          [r.team_id],
+        );
+        entries.push({
+          team: {
+            id: r.team_id,
+            slug: r.team_slug,
+            name: r.team_name,
+            shortName: r.short_name ?? r.team_name.slice(0, 8),
+            teamType: r.team_type,
+            country: r.country,
+            region: r.region ?? undefined,
+            boardBody: r.board_body ?? undefined,
+            foundedYear: r.founded_year ? Number(r.founded_year) : undefined,
+            summary: `${r.team_name} (${r.country})`,
+          },
+          totalAlumni: Number(r.total_alumni),
+          internationalGraduates: Number(r.international_graduates),
+          testGraduates: Number(r.test_graduates),
+          franchiseGraduates: Number(r.franchise_graduates),
+          notableAlumni: alumniRows.map((a) => this.mapSummaryRow(a)),
+        });
+      }
+      return entries;
+    } catch {
+      return this.fallback.getFeederRankings();
+    }
   }
 
-  async search(query: string) {
+  async search(query: string): Promise<SearchResults> {
     try {
       const q = query.trim();
       if (!q) return { query, players: [], competitions: [], teams: [], nations: [] };
-      const { rows } = await this.pool.query(
-        `SELECT slug FROM persons WHERE full_name ILIKE $1 OR normalized_name % $2 ORDER BY similarity(normalized_name, $2) DESC LIMIT 25`,
-        [`%${q}%`, q.toLowerCase()],
+
+      const [playerRes, compRes, teamRes] = await Promise.all([
+        this.pool.query(
+          `SELECT pcs.*
+           FROM mv_player_career_summary pcs
+           JOIN persons p ON p.id = pcs.person_id
+           WHERE p.full_name ILIKE $1 OR p.normalized_name % $2 OR p.nationality ILIKE $1
+           ORDER BY pcs.is_indexable DESC, similarity(p.normalized_name, $2) DESC, pcs.test_matches DESC
+           LIMIT 25`,
+          [`%${q}%`, q.toLowerCase()],
+        ),
+        this.pool.query(
+          `SELECT * FROM competitions WHERE name ILIKE $1 OR short_name ILIKE $1 OR country ILIKE $1 ORDER BY tier_level ASC LIMIT 15`,
+          [`%${q}%`],
+        ),
+        this.pool.query(
+          `SELECT * FROM teams WHERE name ILIKE $1 OR short_name ILIKE $1 OR country ILIKE $1 ORDER BY name ASC LIMIT 20`,
+          [`%${q}%`],
+        ),
+      ]);
+
+      const nations = SEED_NATIONS.filter(
+        (n) => n.name.toLowerCase().includes(q.toLowerCase()) || n.code.toLowerCase() === q.toLowerCase(),
       );
-      if (rows.length === 0) return this.fallback.search(query);
-      const fallbackResult = await this.fallback.search(query);
-      return fallbackResult;
+
+      if (playerRes.rows.length === 0 && compRes.rows.length === 0 && teamRes.rows.length === 0 && nations.length === 0) {
+        return this.fallback.search(query);
+      }
+
+      return {
+        query,
+        players: playerRes.rows.map((r) => this.mapSummaryRow(r)),
+        competitions: compRes.rows.map((c) => ({
+          id: c.id,
+          slug: c.slug,
+          name: c.name,
+          shortName: c.short_name ?? c.name,
+          format: c.format,
+          gender: c.gender,
+          tierLevel: Number(c.tier_level) as 1 | 2 | 3 | 4 | 5,
+          country: c.country,
+          governingBody: c.governing_body ?? 'ICC',
+          description: c.description_md ?? c.name,
+          seasons: [],
+        })),
+        teams: teamRes.rows.map((t) => ({
+          id: t.id,
+          slug: t.slug,
+          name: t.name,
+          shortName: t.short_name ?? t.name.slice(0, 8),
+          teamType: t.team_type,
+          country: t.country,
+          region: t.region ?? undefined,
+          foundedYear: t.founded_year ? Number(t.founded_year) : undefined,
+          summary: `${t.name} (${t.country})`,
+        })),
+        nations,
+      };
     } catch {
       return this.fallback.search(query);
     }
