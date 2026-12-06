@@ -1,0 +1,95 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatNumber } from '../../lib/format';
+
+const rawType = Astro.url.searchParams.get('type') ?? 'all';
+const rawCountry = (Astro.url.searchParams.get('country') ?? '').trim();
+const type = (rawType === 'school' || rawType === 'university' ? rawType : 'all') as 'all' | 'school' | 'university';
+const hasFilters = type !== 'all' || rawCountry.length > 0;
+
+const repo = getRepository();
+const { schools, countries } = await repo.listSchoolsDirectory({
+  country: rawCountry || undefined,
+  type,
+  limit: 120,
+});
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildItemListJsonLd(
+  siteUrl,
+  'Global Cricket Schools & Universities Talent Factories',
+  '/schools',
+  schools.slice(0, 50).map((s) => ({ name: s.name, path: `/clubs/${s.slug}` })),
+);
+---
+<BaseLayout
+  title="Cricket Schools & Universities — Global Alumni Production"
+  description="Explore 860+ cricket schools and universities worldwide (UK MCCUs, South African cricket schools, Sri Lankan colleges, Australian & NZ schools) ranked by international and Test alumni."
+  canonicalPath="/schools"
+  noindex={hasFilters}
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">School &amp; University Talent Nurseries (Wikidata P69)</div>
+    <h1>Global Cricket Schools &amp; Universities</h1>
+    <p>
+      Tracing international and franchise cricketers back to their schools and universities — from Durham and Loughborough MCCUs to Sri Lanka’s Nalanda/Ananda/Wesley Colleges, Zimbabwe’s Falcon College, South Africa’s St Stithians &amp; Grey College, and New Zealand’s Palmerston North Boys’ High.
+    </p>
+  </section>
+
+  <section class="card">
+    <form class="search-form" action="/schools" method="get" style="max-width: 100%; margin-bottom: 1.25rem;">
+      <select name="type" aria-label="Filter by institution type">
+        <option value="all" selected={type === 'all'}>Schools &amp; Universities</option>
+        <option value="school" selected={type === 'school'}>Schools &amp; Colleges</option>
+        <option value="university" selected={type === 'university'}>Universities &amp; MCCUs</option>
+      </select>
+      <select name="country" aria-label="Filter by country">
+        <option value="">All Countries ({countries.length})</option>
+        {countries.map((c) => (
+          <option value={c} selected={c.toLowerCase() === rawCountry.toLowerCase()}>{c}</option>
+        ))}
+      </select>
+      <button class="btn btn-primary" type="submit">Filter</button>
+      {hasFilters && <a class="btn btn-secondary" href="/schools">Reset</a>}
+    </form>
+
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>School / University</th>
+            <th>Type</th>
+            <th>Country</th>
+            <th class="num">Alumni</th>
+            <th class="num">Internationals</th>
+            <th class="num">Test Caps</th>
+            <th>Notable Graduates</th>
+          </tr>
+        </thead>
+        <tbody>
+          {schools.map((s) => (
+            <tr>
+              <td data-label="School / University"><a href={`/clubs/${s.slug}`}><strong>{s.name}</strong></a></td>
+              <td data-label="Type"><Badge variant={s.teamType === 'university' ? 'gold' : 'green'}>{s.teamType === 'university' ? 'University' : 'School'}</Badge></td>
+              <td data-label="Country">{s.country}</td>
+              <td class="num" data-label="Alumni"><strong>{formatNumber(s.totalAlumni)}</strong></td>
+              <td class="num" data-label="Internationals">{formatNumber(s.internationalGraduates)}</td>
+              <td class="num" data-label="Test Caps">{formatNumber(s.testGraduates)}</td>
+              <td data-label="Notable Graduates">
+                <div class="badge-row">
+                  {s.notableAlumni.map((a) => (
+                    <a class="badge badge-slate" href={`/players/${a.slug}`}>{a.fullName}</a>
+                  ))}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

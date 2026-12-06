@@ -79,12 +79,12 @@ try {
     },
     {
       path: '/players/virat-kohli',
-      mustInclude: ['Virat Kohli', 'All-Format International', 'BreadcrumbList', 'ba607b88', '/players/virat-kohli/og.png'],
+      mustInclude: ['Virat Kohli', 'All-Format International', 'BreadcrumbList', 'ba607b88', '/players/virat-kohli/og.png', 'Career Progression Ladder', 'Connected Cricketers'],
       mustNotInclude: ['noindex'],
     },
     {
       path: '/players/ellyse-perry',
-      mustInclude: ['Ellyse Perry', 'Women’s Cricket', 'WPL', 'WBBL'],
+      mustInclude: ['Ellyse Perry', 'Women’s Cricket', 'WPL', 'WBBL', 'Women’s Hub'],
       mustNotInclude: ['noindex'],
     },
     {
@@ -96,6 +96,26 @@ try {
       path: '/players/unverified-stub-cricketer',
       mustInclude: ['Unverified Stub Cricketer', 'noindex,follow', 'Evidence Tier D'],
       mustNotInclude: [],
+    },
+    {
+      path: '/womens-cricket',
+      mustInclude: ['Women’s Cricket Pathways Hub', 'Ellyse Perry', 'WBBL'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/schools',
+      mustInclude: ['Global Cricket Schools &amp; Universities', 'ItemList'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/honors',
+      mustInclude: ['Honors &amp; Champions Archive', 'ICC World Cup Champions', 'Wisden Cricketers of the Year'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/honors/world-cup-winners',
+      mustInclude: ['ICC World Cup Champions', 'BreadcrumbList'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
     },
     {
       path: '/competitions/indian-premier-league',

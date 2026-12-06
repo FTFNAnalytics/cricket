@@ -3,29 +3,73 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
 import { getRepository } from '../../lib/db';
 import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
-import { formatCoverageLabel, formatFormatLabel, formatTierBadge } from '../../lib/format';
+import { formatCoverageLabel, formatFormatLabel, formatNumber, formatTierBadge } from '../../lib/format';
+
+const rawFormat = Astro.url.searchParams.get('format') ?? 'all';
+const rawGender = Astro.url.searchParams.get('gender') ?? 'all';
+const rawTier = Astro.url.searchParams.get('tier') ?? 'all';
+const hasFilters = rawFormat !== 'all' || rawGender !== 'all' || rawTier !== 'all';
 
 const repo = getRepository();
-const competitions = await repo.listCompetitions();
+const allCompetitions = await repo.listCompetitions();
+const competitions = allCompetitions.filter((c) => {
+  if (rawFormat !== 'all' && c.format !== rawFormat) return false;
+  if (rawGender !== 'all' && c.gender !== rawGender) return false;
+  if (rawTier !== 'all' && String(c.tierLevel) !== rawTier) return false;
+  return true;
+});
+
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildItemListJsonLd(
   siteUrl,
   'Global Cricket Competitions Pyramid',
   '/competitions',
-  competitions.map((c) => ({ name: c.name, path: `/competitions/${c.slug}` })),
+  allCompetitions.slice(0, 50).map((c) => ({ name: c.name, path: `/competitions/${c.slug}` })),
 );
 ---
 <BaseLayout
   title="Global Cricket Competitions — International, Franchise T20 & Domestic"
   description="Browse Tier 1–4 men’s and women’s cricket competitions with explicit coverage status: Test, ODI, T20I, IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, Ranji, Shield, County, and U19 World Cups."
   canonicalPath="/competitions"
+  noindex={hasFilters}
   jsonLd={jsonLd}
 >
   <section class="card">
-    <h1 style="margin-top: 0;">Global Cricket Competitions ({competitions.length})</h1>
+    <div class="section-header">
+      <h1 style="margin: 0;">Global Cricket Competitions ({competitions.length} of {allCompetitions.length})</h1>
+      <a href="/coverage">View Coverage Ledger →</a>
+    </div>
     <p class="muted">
-      Every competition tracks its format, gender, pyramid tier, and per-season <code>coverage_status</code>.
+      Every competition tracks its format, gender, pyramid tier, tracked matches, and per-season <code>coverage_status</code>.
     </p>
+
+    <form class="search-form" action="/competitions" method="get" style="max-width: 100%; margin-bottom: 1.25rem;">
+      <select name="format" aria-label="Filter by format">
+        <option value="all" selected={rawFormat === 'all'}>All Formats</option>
+        <option value="test" selected={rawFormat === 'test'}>Test</option>
+        <option value="odi" selected={rawFormat === 'odi'}>ODI</option>
+        <option value="t20i" selected={rawFormat === 't20i'}>T20I</option>
+        <option value="franchise_t20" selected={rawFormat === 'franchise_t20'}>Franchise T20</option>
+        <option value="domestic_t20" selected={rawFormat === 'domestic_t20'}>Domestic T20</option>
+        <option value="first_class" selected={rawFormat === 'first_class'}>First-Class</option>
+        <option value="list_a" selected={rawFormat === 'list_a'}>List A</option>
+      </select>
+      <select name="gender" aria-label="Filter by gender">
+        <option value="all" selected={rawGender === 'all'}>Men’s &amp; Women’s</option>
+        <option value="men" selected={rawGender === 'men'}>Men’s</option>
+        <option value="women" selected={rawGender === 'women'}>Women’s</option>
+      </select>
+      <select name="tier" aria-label="Filter by pyramid tier">
+        <option value="all" selected={rawTier === 'all'}>All Tiers (1–4)</option>
+        <option value="1" selected={rawTier === '1'}>Tier 1 · Apex</option>
+        <option value="2" selected={rawTier === '2'}>Tier 2 · Premier Domestic</option>
+        <option value="3" selected={rawTier === '3'}>Tier 3 · U19 / A-Tours</option>
+        <option value="4" selected={rawTier === '4'}>Tier 4 · Club / Grade / School</option>
+      </select>
+      <button class="btn btn-primary" type="submit">Filter</button>
+      {hasFilters && <a class="btn btn-secondary" href="/competitions">Reset</a>}
+    </form>
+
     <div class="table-wrap">
       <table class="data-table responsive-table">
         <thead>
@@ -34,12 +78,14 @@ const jsonLd = buildItemListJsonLd(
             <th>Format</th>
             <th>Tier</th>
             <th>Country / Body</th>
+            <th class="num">Seasons / Matches</th>
             <th>Latest Coverage</th>
           </tr>
         </thead>
         <tbody>
           {competitions.map((c) => {
             const latest = c.seasons[0];
+            const totalMatches = c.seasons.reduce((acc, s) => acc + s.matchesTracked, 0);
             return (
               <tr>
                 <td data-label="Competition">
@@ -53,6 +99,7 @@ const jsonLd = buildItemListJsonLd(
                 </td>
                 <td data-label="Tier">{formatTierBadge(c.tierLevel)}</td>
                 <td data-label="Country / Body">{c.country} · {c.governingBody}</td>
+                <td class="num" data-label="Seasons / Matches">{c.seasons.length} / {formatNumber(totalMatches)}</td>
                 <td data-label="Latest Coverage">
                   {latest ? (
                     <Badge variant={latest.coverageStatus === 'full_stats' ? 'green' : 'slate'}>

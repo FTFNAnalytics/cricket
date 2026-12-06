@@ -1,0 +1,134 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { buildDatasetJsonLd, getSiteUrl } from '../lib/seo';
+import { formatFormatLabel, formatNumber, formatRoleLabel } from '../lib/format';
+
+const repo = getRepository();
+const hub = await repo.getWomensCricketHub();
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildDatasetJsonLd(
+  siteUrl,
+  'Global Women’s Cricket Talent Pathways Hub',
+  'Dedicated pathway archive tracking women’s cricketers across Test, ODI, T20I, WPL, WBBL, WCPL, The Hundred, FairBreak Invitational, U19 T20 World Cups, and domestic circuits.',
+  '/womens-cricket',
+);
+---
+<BaseLayout
+  title="Women’s Cricket Global Pathways — WPL, WBBL, Hundred, U19 & Internationals"
+  description="Explore women’s all-format internationals, multi-league T20 globetrotters across WPL, WBBL, WCPL, The Hundred, and FairBreak, plus 2023 & 2025 Women’s U19 T20 World Cup cohorts."
+  canonicalPath="/womens-cricket"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Global Women’s Cricket · First-Class Pathway Coverage</div>
+    <h1>Women’s Cricket Pathways Hub</h1>
+    <p>
+      Tracking <strong>{formatNumber(hub.totalWomen)}</strong> verified women’s cricketers across international Tests, ODIs, T20Is, global franchise leagues (WPL, WBBL, WCPL, Women’s Hundred, FairBreak), domestic circuits (RHF, Charlotte Edwards Cup, Super50, T20 Blaze), and ICC Women’s U19 T20 World Cups.
+    </p>
+    <div class="badge-row">
+      <a class="btn btn-primary" href="/players?gender=women">Browse All {formatNumber(hub.totalWomen)} Women’s Profiles</a>
+      <a class="btn btn-secondary" href="/pathways/wbbl-to-wpl">WBBL → WPL Corridor</a>
+    </div>
+  </section>
+
+  <section class="grid-3" style="margin-bottom: 1.5rem;">
+    <div class="stat-card">
+      <div class="stat-label">Verified Women’s Profiles</div>
+      <div class="stat-value">{formatNumber(hub.totalWomen)}</div>
+      <div class="stat-sub">Full Member &amp; Associate Nations</div>
+    </div>
+    <div class="stat-card crimson">
+      <div class="stat-label">All-Format Women</div>
+      <div class="stat-value">{formatNumber(hub.allFormatWomen.length)}</div>
+      <div class="stat-sub">Capped in W-Test, W-ODI &amp; W-T20I</div>
+    </div>
+    <div class="stat-card gold">
+      <div class="stat-label">Women’s Competitions</div>
+      <div class="stat-value">{formatNumber(hub.womensCompetitions.length)}</div>
+      <div class="stat-sub">WPL, WBBL, WCPL, Hundred, FairBreak &amp; more</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2>Women’s T20 Franchise Globetrotters</h2>
+      <a href="/globetrotters">Global passport →</a>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Nation</th>
+            <th>Role</th>
+            <th class="num">Leagues</th>
+            <th class="num">Franchise T20</th>
+            <th>Leagues</th>
+          </tr>
+        </thead>
+        <tbody>
+          {hub.globetrotterWomen.slice(0, 20).map((p) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+              <td data-label="Nation">{p.nationality}</td>
+              <td data-label="Role">{formatRoleLabel(p.role)}</td>
+              <td class="num" data-label="Leagues"><strong>{p.distinctT20Leagues}</strong></td>
+              <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)} M</td>
+              <td data-label="Leagues">
+                <div class="badge-row">
+                  {p.t20LeagueCodes.map((c) => <Badge variant="gold">{c}</Badge>)}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2 style="margin-top: 0;">Women’s All-Format Internationals</h2>
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Nation</th>
+              <th class="num">Test / ODI / T20I</th>
+            </tr>
+          </thead>
+          <tbody>
+            {hub.allFormatWomen.slice(0, 15).map((p) => (
+              <tr>
+                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                <td data-label="Nation">{p.nationality}</td>
+                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0;">Women’s Competitions &amp; U19 T20 World Cups</h2>
+      {hub.womensU19Cohorts.length > 0 && (
+        <div class="badge-row" style="margin-bottom: 1rem;">
+          {hub.womensU19Cohorts.map((c) => (
+            <a class="badge badge-crimson" href={`/world-cup/u19/${c.year}`}>{c.year} Women’s U19 T20 WC ({c.internationalDebuts} senior caps)</a>
+          ))}
+        </div>
+      )}
+      <ul style="margin: 0; padding-left: 1.2rem;">
+        {hub.womensCompetitions.map((c) => (
+          <li style="margin-bottom: 0.4rem;">
+            <a href={`/competitions/${c.slug}`}><strong>{c.name}</strong></a> — {formatFormatLabel(c.format)} ({c.country})
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+</BaseLayout>

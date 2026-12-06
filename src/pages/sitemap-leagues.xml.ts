@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getRepository } from '../lib/db';
+import { HONOR_CATEGORIES } from '../lib/seed-data';
 import { getSiteUrl } from '../lib/seo';
 
 export const GET: APIRoute = async ({ site }) => {
@@ -18,9 +19,12 @@ export const GET: APIRoute = async ({ site }) => {
     '/competitions',
     '/teams',
     '/clubs',
+    '/schools',
     '/nations',
     '/pathways',
     '/world-cup/u19',
+    '/womens-cricket',
+    '/honors',
     '/globetrotters',
     '/multi-format',
     '/associates',
@@ -39,6 +43,7 @@ export const GET: APIRoute = async ({ site }) => {
 
   const urls = [
     ...staticPaths.map((p) => `${baseUrl}${p}`),
+    ...HONOR_CATEGORIES.map((h) => `${baseUrl}/honors/${h.slug}`),
     ...competitions.map((c) => `${baseUrl}/competitions/${c.slug}`),
     ...nations.map((n) => `${baseUrl}/nations/${n.code.toLowerCase()}`),
     ...pathways.map((pw) => `${baseUrl}/pathways/${pw.slug}`),

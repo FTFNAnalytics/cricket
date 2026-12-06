@@ -273,3 +273,57 @@ export interface PaginatedPlayers {
   pageSize: number;
   totalPages: number;
 }
+
+export interface NationDirectoryEntry extends NationRecord {
+  playerCount: number;
+  womenCount: number;
+  allFormatCount: number;
+}
+
+export interface HonorCategorySummary {
+  honorType: HonorType;
+  slug: string;
+  label: string;
+  description: string;
+  count: number;
+  uniquePlayers: number;
+}
+
+export interface HonorRecipientEntry {
+  playerSlug: string;
+  playerName: string;
+  nationality: string;
+  gender: Gender;
+  title: string;
+  year?: number;
+  teamOrNation: string;
+  capNumber?: number;
+}
+
+export interface SchoolDirectoryEntry {
+  slug: string;
+  name: string;
+  teamType: 'school' | 'university';
+  country: string;
+  totalAlumni: number;
+  internationalGraduates: number;
+  testGraduates: number;
+  franchiseGraduates: number;
+  notableAlumni: Array<{ slug: string; fullName: string }>;
+}
+
+export interface RelatedPlayerLink {
+  slug: string;
+  fullName: string;
+  nationality: string;
+  role: PlayerRole;
+  connectionReason: string;
+}
+
+export interface WomensCricketHubData {
+  totalWomen: number;
+  allFormatWomen: PlayerCareerSummary[];
+  globetrotterWomen: PlayerCareerSummary[];
+  womensCompetitions: CompetitionRecord[];
+  womensU19Cohorts: U19CohortSummary[];
+}

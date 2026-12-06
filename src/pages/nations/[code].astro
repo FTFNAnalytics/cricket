@@ -35,6 +35,20 @@ const jsonLd = buildNationJsonLd(siteUrl, nation);
       {nation.testStatusYear && <Badge variant="crimson">Test Status Since {nation.testStatusYear}</Badge>}
       <Badge variant="gold">{players.length} Tracked Players</Badge>
       <Badge variant="green">{competitions.length} Domestic / Hosted Competitions</Badge>
+      <a class="badge badge-slate" href={`/schools?country=${encodeURIComponent(nation.name)}`}>
+        {nation.name} Schools &amp; Universities →
+      </a>
+      {nation.status === 'associate' && (
+        <a class="badge badge-gold" href="/associates">Associate Breakthrough Hub →</a>
+      )}
+      {players.some((p) => p.gender === 'women') && (
+        <a class="badge badge-crimson" href="/womens-cricket">Women’s Cricket Hub →</a>
+      )}
+      {players.length >= 2 && (
+        <a class="badge badge-slate" href={`/compare?p1=${players[0].slug}&p2=${players[1].slug}`}>
+          Compare Top 2 →
+        </a>
+      )}
     </div>
   </section>
 

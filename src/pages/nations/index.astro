@@ -3,9 +3,10 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
 import { getRepository } from '../../lib/db';
 import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatNumber } from '../../lib/format';
 
 const repo = getRepository();
-const nations = await repo.listNations();
+const nations = await repo.listNationDirectory();
 const fullMembers = nations.filter((n) => n.status === 'full_member');
 const associates = nations.filter((n) => n.status === 'associate');
 const siteUrl = getSiteUrl(Astro.site);
@@ -13,21 +14,31 @@ const jsonLd = buildItemListJsonLd(
   siteUrl,
   'ICC Full Member & Associate Cricket Nations',
   '/nations',
-  nations.map((n) => ({ name: n.name, path: `/nations/${n.code.toLowerCase()}` })),
+  nations.slice(0, 50).map((n) => ({ name: n.name, path: `/nations/${n.code.toLowerCase()}` })),
 );
 ---
 <BaseLayout
-  title="Cricket Nations — 12 ICC Full Members & Global Associate Hubs"
-  description="Explore domestic pyramids, international pathways, and franchise mobility across all 12 ICC Full Members and rising Associate Nations."
+  title={`Cricket Nations — ${fullMembers.length} ICC Full Members & ${associates.length} Associate Nations`}
+  description="Explore domestic pyramids, international pathways, women’s programs, and franchise mobility across all 12 ICC Full Members and 100+ Associate Nations."
   canonicalPath="/nations"
   jsonLd={jsonLd}
 >
+  <section class="hero">
+    <div class="hero-eyebrow">Polycentric Global Coverage · {nations.length} Tracked ICC Nations</div>
+    <h1>Global Cricket Nations Directory</h1>
+    <p>Every Test-playing ICC Full Member and over 100 Associate Nations tracked with verified international caps, women’s pathways, and franchise mobility.</p>
+  </section>
+
   <section class="card">
-    <h1 style="margin-top: 0;">ICC Full Members ({fullMembers.length})</h1>
+    <h2 style="margin-top: 0;">ICC Full Members ({fullMembers.length})</h2>
     <div class="grid-3">
       {fullMembers.map((n) => (
         <div class="card-alt" style="margin-bottom: 0;">
-          <Badge variant="crimson">{n.code} · Full Member</Badge>
+          <div class="badge-row">
+            <Badge variant="crimson">{n.code}</Badge>
+            <Badge variant="green">{formatNumber(n.playerCount)} Players</Badge>
+            {n.womenCount > 0 && <Badge variant="gold">{formatNumber(n.womenCount)} Women</Badge>}
+          </div>
           <h3 style="margin: 0.5rem 0 0.25rem;">
             <a href={`/nations/${n.code.toLowerCase()}`}>{n.name}</a>
           </h3>
@@ -39,19 +50,32 @@ const jsonLd = buildItemListJsonLd(
 
   <section class="card">
     <div class="section-header">
-      <h2 style="margin: 0;">Featured Associate Nations ({associates.length})</h2>
+      <h2 style="margin: 0;">ICC Associate Nations ({associates.length})</h2>
       <a href="/associates">Associate Breakthrough Hub →</a>
     </div>
-    <div class="grid-3">
-      {associates.map((n) => (
-        <div class="card-alt" style="margin-bottom: 0;">
-          <Badge variant="gold">{n.code} · Associate</Badge>
-          <h3 style="margin: 0.5rem 0 0.25rem;">
-            <a href={`/nations/${n.code.toLowerCase()}`}>{n.name}</a>
-          </h3>
-          <p class="muted" style="margin: 0; font-size: 0.875rem;">{n.boardName} ({n.region})</p>
-        </div>
-      ))}
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Nation</th>
+            <th>Code</th>
+            <th class="num">Tracked Players</th>
+            <th class="num">Women’s Players</th>
+            <th>Region / Board</th>
+          </tr>
+        </thead>
+        <tbody>
+          {associates.map((n) => (
+            <tr>
+              <td data-label="Nation"><a href={`/nations/${n.code.toLowerCase()}`}><strong>{n.name}</strong></a></td>
+              <td data-label="Code"><Badge variant="gold">{n.code}</Badge></td>
+              <td class="num" data-label="Tracked Players"><strong>{formatNumber(n.playerCount)}</strong></td>
+              <td class="num" data-label="Women’s Players">{formatNumber(n.womenCount)}</td>
+              <td data-label="Region / Board">{n.region} · {n.boardName}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   </section>
 </BaseLayout>

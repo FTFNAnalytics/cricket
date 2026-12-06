@@ -26,7 +26,12 @@ const franchiseGraduates = alumni.filter((a) => a.franchiseT20Matches > 0).lengt
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
-    <a href="/">Home</a> / <a href="/clubs">Clubs &amp; Schools</a> / <span>{team.name}</span>
+    <a href="/">Home</a> /
+    {team.teamType === 'school' || team.teamType === 'university' ? (
+      <a href="/schools">Schools &amp; Universities</a>
+    ) : (
+      <a href="/clubs">Clubs &amp; Schools</a>
+    )} / <span>{team.name}</span>
   </nav>
 
   <section class="hero">
@@ -37,6 +42,17 @@ const franchiseGraduates = alumni.filter((a) => a.franchiseT20Matches > 0).lengt
       <Badge variant="gold">Where Their Talent Goes</Badge>
       <Badge variant="green">{testGraduates} Test Caps</Badge>
       <Badge variant="crimson">{franchiseGraduates} Franchise T20 Pros</Badge>
+      {team.country && team.country !== 'Global' && (
+        <a class="badge badge-slate" href={`/schools?country=${encodeURIComponent(team.country)}`}>
+          More {team.country} Schools →
+        </a>
+      )}
+      <a class="badge badge-slate" href="/feeder-rankings">Feeder Rankings →</a>
+      {alumni.length >= 2 && (
+        <a class="badge badge-gold" href={`/compare?p1=${alumni[0].slug}&p2=${alumni[1].slug}`}>
+          Compare Top Alumni →
+        </a>
+      )}
     </div>
   </section>
 

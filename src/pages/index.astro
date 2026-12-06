@@ -110,11 +110,34 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     </div>
   </section>
 
+  <section class="grid-4" style="margin-bottom: 1.5rem;">
+    <a class="card-alt" href="/womens-cricket" style="margin-bottom: 0; text-decoration: none; display: block;">
+      <Badge variant="crimson">Women’s Game</Badge>
+      <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Women’s Cricket Hub</h3>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">WPL, WBBL, WCPL, The Hundred, U19 Women’s WC &amp; all-format leaders →</p>
+    </a>
+    <a class="card-alt" href="/schools" style="margin-bottom: 0; text-decoration: none; display: block;">
+      <Badge variant="green">Grassroots</Badge>
+      <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Schools &amp; Universities</h3>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">850+ cricket schools &amp; universities mapped to international alumni →</p>
+    </a>
+    <a class="card-alt" href="/honors" style="margin-bottom: 0; text-decoration: none; display: block;">
+      <Badge variant="gold">Roll of Honour</Badge>
+      <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Honors &amp; Champions</h3>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">World Cup winners, IPL/WPL champions, Wisden &amp; ICC Hall of Fame →</p>
+    </a>
+    <a class="card-alt" href="/nations" style="margin-bottom: 0; text-decoration: none; display: block;">
+      <Badge variant="slate">Global Atlas</Badge>
+      <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">120+ ICC Nations</h3>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">Full Members &amp; Associate pathways, domestic pyramids &amp; coverage ledger →</p>
+    </a>
+  </section>
+
   <section class="grid-2">
     <div class="card">
       <div class="section-header">
         <h2>Flagship Pathway Pipelines</h2>
-        <a href="/pathways">All pathways →</a>
+        <a href="/pathways">All {pathways.length} pathways →</a>
       </div>
       <div class="table-wrap">
         <table class="data-table responsive-table">
@@ -126,7 +149,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
             </tr>
           </thead>
           <tbody>
-            {pathways.map((pw) => (
+            {pathways.slice(0, 8).map((pw) => (
               <tr>
                 <td data-label="Pipeline">
                   <a href={`/pathways/${pw.slug}`}><strong>{pw.fromName} → {pw.toName}</strong></a>
@@ -143,7 +166,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <div class="card">
       <div class="section-header">
         <h2>U19 World Cup Conversion Cohorts</h2>
-        <a href="/world-cup/u19">All U19 cohorts →</a>
+        <a href="/world-cup/u19">All {cohorts.length} U19 cohorts →</a>
       </div>
       <div class="table-wrap">
         <table class="data-table responsive-table">
@@ -156,7 +179,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
             </tr>
           </thead>
           <tbody>
-            {cohorts.map((c) => (
+            {cohorts.slice(0, 8).map((c) => (
               <tr>
                 <td data-label="Cohort">
                   <a href={`/world-cup/u19/${c.year}`}><strong>{c.year} U19 WC</strong></a> ({c.hostCountry})

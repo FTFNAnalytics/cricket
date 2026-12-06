@@ -8,6 +8,8 @@ Allow: /
 Disallow: /search?
 Disallow: /compare?
 Disallow: /players?
+Disallow: /schools?
+Disallow: /competitions?
 
 Sitemap: ${baseUrl}/sitemap-index.xml
 `;

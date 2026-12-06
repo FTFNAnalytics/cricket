@@ -7,13 +7,19 @@ import { formatCoverageLabel, formatFormatLabel, formatNumber, formatRoleLabel, 
 
 const { slug } = Astro.params;
 const repo = getRepository();
-const data = slug ? await repo.getCompetitionBySlug(slug) : null;
+const [data, allPathways] = await Promise.all([
+  slug ? repo.getCompetitionBySlug(slug) : null,
+  repo.listPathways(),
+]);
 
 if (!data) {
   return new Response('Competition not found', { status: 404 });
 }
 
 const { competition, alumni } = data;
+const relatedPathways = allPathways.filter(
+  (pw) => pw.fromSlug === competition.slug || pw.toSlug === competition.slug,
+);
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
 ---
@@ -33,10 +39,32 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
     <p>{competition.description}</p>
     <div class="badge-row">
       <Badge variant="gold">{formatFormatLabel(competition.format)}</Badge>
-      <Badge variant="green">{competition.gender === 'women' ? 'Women’s Competition' : 'Men’s Competition'}</Badge>
+      {competition.gender === 'women' ? (
+        <a class="badge badge-crimson" href="/womens-cricket">Women’s Cricket Hub →</a>
+      ) : (
+        <Badge variant="green">Men’s Competition</Badge>
+      )}
       <Badge variant="slate">{alumni.length} Tracked Alumni in Archive</Badge>
+      <a class="badge badge-slate" href="/coverage">Coverage Ledger →</a>
+      <a class="badge badge-gold" href="/honors">Honors &amp; Champions →</a>
     </div>
   </section>
+
+  {relatedPathways.length > 0 && (
+    <section class="card">
+      <div class="section-header">
+        <h2>Connected Talent Pipelines</h2>
+        <a href="/pathways">All pathways →</a>
+      </div>
+      <div class="badge-row">
+        {relatedPathways.map((pw) => (
+          <a class="badge badge-green" href={`/pathways/${pw.slug}`}>
+            {pw.fromName} → {pw.toName} ({pw.graduates.length} graduates)
+          </a>
+        ))}
+      </div>
+    </section>
+  )}
 
   <section class="card">
     <h2 style="margin-top: 0;">Season Coverage Ledger</h2>

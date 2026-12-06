@@ -35,6 +35,12 @@ const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
       <Badge variant="gold">{team.shortName}</Badge>
       {team.foundedYear && <Badge variant="slate">Founded {team.foundedYear}</Badge>}
       <Badge variant="green">{alumni.length} Tracked Players</Badge>
+      <a class="badge badge-slate" href="/feeder-rankings">Feeder Rankings →</a>
+      {alumni.length >= 2 && (
+        <a class="badge badge-gold" href={`/compare?p1=${alumni[0].slug}&p2=${alumni[1].slug}`}>
+          Compare Top Players →
+        </a>
+      )}
     </div>
   </section>
 

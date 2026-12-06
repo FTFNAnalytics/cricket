@@ -1,0 +1,95 @@
+---
+import type { PlayerRecord, TeamRecord } from '../lib/types';
+
+interface Props {
+  player: PlayerRecord;
+  originClub?: TeamRecord | null;
+  originSchool?: TeamRecord | null;
+}
+
+const { player, originClub, originSchool } = Astro.props;
+
+interface Rung {
+  tier: string;
+  label: string;
+  links: Array<{ text: string; href: string }>;
+}
+
+const rungs: Rung[] = [];
+
+// Tier 4: School / University / Grade Club / Academy
+const t4Links: Array<{ text: string; href: string }> = [];
+if (originSchool) t4Links.push({ text: originSchool.name, href: `/clubs/${originSchool.slug}` });
+if (originClub) t4Links.push({ text: originClub.name, href: `/clubs/${originClub.slug}` });
+for (const s of player.stints.filter((st) => st.tierLevel === 4)) {
+  if (!t4Links.some((l) => l.href === `/clubs/${s.teamSlug}`)) {
+    t4Links.push({ text: s.teamName, href: `/clubs/${s.teamSlug}` });
+  }
+}
+if (t4Links.length > 0) {
+  rungs.push({ tier: 'Tier 4 · Roots', label: 'School, Club & Academy', links: t4Links.slice(0, 4) });
+}
+
+// Tier 3: U19 World Cup & National A-Teams
+const t3Links: Array<{ text: string; href: string }> = [];
+for (const s of player.stints.filter((st) => st.tierLevel === 3)) {
+  if (s.competitionSlug === 'icc-u19-world-cup' || s.competitionSlug === 'icc-womens-u19-t20-world-cup') {
+    const href = `/world-cup/u19/${s.seasonStartYear}`;
+    if (!t3Links.some((l) => l.href === href)) {
+      t3Links.push({ text: `${s.seasonStartYear} U19 World Cup (${s.teamName})`, href });
+    }
+  } else if (!t3Links.some((l) => l.href === `/competitions/${s.competitionSlug}`)) {
+    t3Links.push({ text: s.competitionShortName, href: `/competitions/${s.competitionSlug}` });
+  }
+}
+if (t3Links.length > 0) {
+  rungs.push({ tier: 'Tier 3 · Pathway', label: 'U19 World Cup & A-Tours', links: t3Links.slice(0, 4) });
+}
+
+// Tier 2: Premier Domestic First-Class, List A & Domestic T20
+const t2Links: Array<{ text: string; href: string }> = [];
+for (const s of player.stints.filter((st) => st.tierLevel === 2)) {
+  const href = `/competitions/${s.competitionSlug}`;
+  if (!t2Links.some((l) => l.href === href)) {
+    t2Links.push({ text: `${s.competitionShortName} (${s.teamName})`, href });
+  }
+}
+if (t2Links.length > 0) {
+  rungs.push({ tier: 'Tier 2 · Domestic', label: 'First-Class, List A & State T20', links: t2Links.slice(0, 5) });
+}
+
+// Tier 1: Franchise T20 & International Apex
+const t1Links: Array<{ text: string; href: string }> = [];
+for (const s of player.stints.filter((st) => st.tierLevel === 1)) {
+  const href = `/competitions/${s.competitionSlug}`;
+  if (!t1Links.some((l) => l.href === href)) {
+    t1Links.push({ text: s.competitionShortName, href });
+  }
+}
+if (t1Links.length > 0) {
+  rungs.push({ tier: 'Tier 1 · Apex', label: 'International & Global Franchise T20', links: t1Links.slice(0, 8) });
+}
+---
+{rungs.length > 0 && (
+  <section class="card">
+    <div class="section-header">
+      <h2>The Long Road: Career Progression Ladder</h2>
+      <a href="/pathways">Explore all pathways →</a>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9rem;">
+      {rungs.map((rung, idx) => (
+        <div class="card-alt" style="margin-bottom: 0; border-top: 3px solid var(--gold);">
+          <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--crimson);">
+            Step {idx + 1} · {rung.tier}
+          </div>
+          <div style="font-weight: 700; margin: 0.2rem 0 0.55rem; color: var(--green-deep);">{rung.label}</div>
+          <div class="badge-row">
+            {rung.links.map((l) => (
+              <a class="badge badge-green" href={l.href}>{l.text}</a>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+)}

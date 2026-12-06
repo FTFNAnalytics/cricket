@@ -1,0 +1,47 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatNumber } from '../../lib/format';
+
+const repo = getRepository();
+const categories = await repo.listHonorCategories();
+const totalHonors = categories.reduce((acc, c) => acc + c.count, 0);
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildItemListJsonLd(
+  siteUrl,
+  'Cricket Honors, Caps & Champions Archive',
+  '/honors',
+  categories.map((c) => ({ name: c.label, path: `/honors/${c.slug}` })),
+);
+---
+<BaseLayout
+  title="Honors, Champions & International Caps Archive"
+  description="Browse verified ICC World Cup winners, IPL & WPL title winners, Wisden Cricketers of the Year, U19 World Cup graduates, Hall of Fame inductees, and Test/ODI/T20I caps."
+  canonicalPath="/honors"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Verified Champions, Caps &amp; Awards Ledger</div>
+    <h1>Honors &amp; Champions Archive</h1>
+    <p>
+      Tracking <strong>{formatNumber(totalHonors)}</strong> verified honors across Men’s and Women’s World Cup Finals, IPL &amp; WPL Championships, Wisden Cricketers of the Year, ICC U19 World Cup cohorts, and international debut caps.
+    </p>
+  </section>
+
+  <section class="grid-2">
+    {categories.map((cat) => (
+      <article class="card" style="margin-bottom: 0;">
+        <div class="badge-row" style="margin-bottom: 0.45rem;">
+          <Badge variant="crimson">{formatNumber(cat.count)} Honors</Badge>
+          <Badge variant="gold">{formatNumber(cat.uniquePlayers)} Players</Badge>
+        </div>
+        <h2 style="margin: 0.25rem 0 0.4rem;">
+          <a href={`/honors/${cat.slug}`}>{cat.label}</a>
+        </h2>
+        <p class="muted" style="margin: 0;">{cat.description}</p>
+      </article>
+    ))}
+  </section>
+</BaseLayout>

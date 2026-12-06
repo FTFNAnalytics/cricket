@@ -22,15 +22,15 @@ const ga4Id = process.env.PUBLIC_GA4_ID || import.meta.env.PUBLIC_GA4_ID || '';
 
 const navItems = [
   { href: '/search', label: 'Search' },
+  { href: '/players', label: 'Players' },
   { href: '/competitions', label: 'Competitions' },
   { href: '/pathways', label: 'Pathways' },
   { href: '/world-cup/u19', label: 'U19 WC' },
+  { href: '/womens-cricket', label: 'Women’s' },
   { href: '/globetrotters', label: 'Globetrotters' },
-  { href: '/multi-format', label: 'Multi-Format' },
-  { href: '/associates', label: 'Associates' },
-  { href: '/feeder-rankings', label: 'Feeders' },
+  { href: '/schools', label: 'Schools' },
+  { href: '/honors', label: 'Honors' },
   { href: '/nations', label: 'Nations' },
-  { href: '/compare', label: 'Compare' },
 ];
 ---
 <!doctype html>
@@ -98,8 +98,12 @@ const navItems = [
       <nav id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile Primary">
         <div class="mobile-drawer-links">
           {navItems.map((item) => <a href={item.href}>{item.label}</a>)}
+          <a href="/multi-format">Multi-Format</a>
+          <a href="/associates">Associates</a>
+          <a href="/feeder-rankings">Feeders</a>
+          <a href="/compare">Compare</a>
           <a href="/glossary">Glossary</a>
-          <a href="/data-sources">Data Sources</a>
+          <a href="/coverage">Coverage</a>
         </div>
       </nav>
     </header>
@@ -117,9 +121,16 @@ const navItems = [
           <a href="/players">Players</a>
           <a href="/competitions">Competitions</a>
           <a href="/teams">Teams</a>
-          <a href="/clubs">Clubs &amp; Schools</a>
+          <a href="/clubs">Clubs</a>
+          <a href="/schools">Schools &amp; Univ</a>
           <a href="/nations">Nations</a>
           <a href="/pathways">Pathways</a>
+          <a href="/womens-cricket">Women’s Hub</a>
+          <a href="/honors">Honors</a>
+          <a href="/multi-format">Multi-Format</a>
+          <a href="/associates">Associates</a>
+          <a href="/feeder-rankings">Feeders</a>
+          <a href="/compare">Compare</a>
           <a href="/glossary">Glossary</a>
           <a href="/coverage">Coverage</a>
           <a href="/methodology">Methodology</a>

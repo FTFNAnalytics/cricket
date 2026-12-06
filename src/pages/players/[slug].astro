@@ -1,7 +1,9 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import PathwayTrail from '../../components/PathwayTrail.astro';
 import { getRepository } from '../../lib/db';
+import { HONOR_CATEGORIES } from '../../lib/seed-data';
 import { buildPersonJsonLd, getSiteUrl } from '../../lib/seo';
 import {
   formatCoverageLabel,
@@ -26,9 +28,13 @@ const noindex = summary.totalStints === 0;
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildPersonJsonLd(siteUrl, player, summary);
 
-const originClub = player.originClubSlug ? await repo.getTeamBySlug(player.originClubSlug) : null;
-const originSchool = player.originSchoolSlug ? await repo.getTeamBySlug(player.originSchoolSlug) : null;
+const [originClub, originSchool, relatedPlayers] = await Promise.all([
+  player.originClubSlug ? repo.getTeamBySlug(player.originClubSlug) : Promise.resolve(null),
+  player.originSchoolSlug ? repo.getTeamBySlug(player.originSchoolSlug) : Promise.resolve(null),
+  repo.getRelatedPlayers(player.slug, 6),
+]);
 
+const honorSlugByType = new Map(HONOR_CATEGORIES.map((c) => [c.honorType, c.slug]));
 const totalRuns = summary.testRuns + summary.odiRuns + summary.t20iRuns + summary.franchiseT20Runs;
 const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWickets + summary.franchiseT20Wickets;
 ---
@@ -57,10 +63,18 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
     <h1>{player.fullName}</h1>
     <p>{player.pathwaySummary}</p>
     <div class="badge-row">
-      {summary.isAllFormat && <Badge variant="gold">All-Format International</Badge>}
-      {summary.distinctT20Leagues >= 4 && <Badge variant="crimson">{summary.distinctT20Leagues}-League T20 Globetrotter</Badge>}
-      {summary.isDualNational && <Badge variant="gold">Dual-National ({player.nationalTeamCodes.join(' / ')})</Badge>}
-      {summary.isAssociateBreakthrough && <Badge variant="green">Associate Breakthrough</Badge>}
+      {player.nationalTeamCodes.map((code) => (
+        <a class="badge badge-green" href={`/nations/${code.toLowerCase()}`}>{code} Nation Hub</a>
+      ))}
+      {summary.isAllFormat && <a class="badge badge-gold" href="/multi-format">All-Format International</a>}
+      {summary.distinctT20Leagues >= 4 && (
+        <a class="badge badge-crimson" href="/globetrotters">{summary.distinctT20Leagues}-League T20 Globetrotter</a>
+      )}
+      {summary.isDualNational && (
+        <a class="badge badge-gold" href="/multi-format">Dual-National ({player.nationalTeamCodes.join(' / ')})</a>
+      )}
+      {summary.isAssociateBreakthrough && <a class="badge badge-green" href="/associates">Associate Breakthrough</a>}
+      {player.gender === 'women' && <a class="badge badge-gold" href="/womens-cricket">Women’s Hub</a>}
       <Badge variant="slate">{formatEvidenceTierLabel(summary.evidenceTier)}</Badge>
     </div>
   </section>
@@ -88,12 +102,29 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
     </div>
   </section>
 
+  <PathwayTrail player={player} originClub={originClub?.team} originSchool={originSchool?.team} />
+
   <section class="grid-2">
     <div class="card">
       <h2 style="margin-top: 0;">Biographical &amp; Identity Anchor</h2>
       <dl style="display: grid; grid-template-columns: auto 1fr; gap: 0.45rem 1rem; margin: 0;">
         <dt class="muted"><strong>Nationality</strong></dt>
-        <dd style="margin: 0;">{player.nationality} {player.nationalTeamCodes.length > 0 ? `(${player.nationalTeamCodes.join(', ')})` : ''}</dd>
+        <dd style="margin: 0;">
+          {player.nationality}
+          {player.nationalTeamCodes.length > 0 && (
+            <>
+              {' '}
+              (
+              {player.nationalTeamCodes.map((code, idx) => (
+                <>
+                  {idx > 0 && ', '}
+                  <a href={`/nations/${code.toLowerCase()}`}>{code}</a>
+                </>
+              ))}
+              )
+            </>
+          )}
+        </dd>
         <dt class="muted"><strong>Birth Date</strong></dt>
         <dd style="margin: 0;">{player.birthDate ?? 'Not yet verified'}</dd>
         <dt class="muted"><strong>Birthplace</strong></dt>
@@ -103,13 +134,19 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
         {originClub && (
           <>
             <dt class="muted"><strong>Origin Club / Academy</strong></dt>
-            <dd style="margin: 0;"><a href={`/clubs/${originClub.team.slug}`}>{originClub.team.name}</a></dd>
+            <dd style="margin: 0;">
+              <a href={`/clubs/${originClub.team.slug}`}>{originClub.team.name}</a>
+              {originClub.alumni.length > 1 && <span class="muted"> ({originClub.alumni.length} tracked alumni)</span>}
+            </dd>
           </>
         )}
         {originSchool && (
           <>
-            <dt class="muted"><strong>Origin School</strong></dt>
-            <dd style="margin: 0;"><a href={`/clubs/${originSchool.team.slug}`}>{originSchool.team.name}</a></dd>
+            <dt class="muted"><strong>Origin School / Univ</strong></dt>
+            <dd style="margin: 0;">
+              <a href={`/clubs/${originSchool.team.slug}`}>{originSchool.team.name}</a>
+              {originSchool.alumni.length > 1 && <span class="muted"> ({originSchool.alumni.length} tracked alumni)</span>}
+            </dd>
           </>
         )}
         <dt class="muted"><strong>Cricsheet Hex ID</strong></dt>
@@ -124,24 +161,56 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
     </div>
 
     <div class="card">
-      <h2 style="margin-top: 0;">Honors, Caps &amp; Milestones</h2>
+      <div class="section-header">
+        <h2 style="margin: 0;">Honors, Caps &amp; Milestones</h2>
+        <a href="/honors">All honors →</a>
+      </div>
       {player.honors.length === 0 ? (
         <p class="muted">No verified international caps or honors recorded yet.</p>
       ) : (
         <ul style="margin: 0; padding-left: 1.2rem;">
-          {player.honors.map((h) => (
-            <li style="margin-bottom: 0.45rem;">
-              <strong>{h.title}</strong> {h.year ? `(${h.year})` : ''} — {h.teamOrNation}
-            </li>
-          ))}
+          {player.honors.map((h) => {
+            const hSlug = honorSlugByType.get(h.honorType);
+            return (
+              <li style="margin-bottom: 0.45rem;">
+                {hSlug ? <a href={`/honors/${hSlug}`}><strong>{h.title}</strong></a> : <strong>{h.title}</strong>}{' '}
+                {h.year ? `(${h.year})` : ''} — {h.teamOrNation}
+              </li>
+            );
+          })}
         </ul>
       )}
-      <div style="margin-top: 1rem;">
+      <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem;">
         <a class="btn btn-secondary" href={`/compare?p1=${player.slug}`}>Compare {player.fullName}</a>
-        <a class="btn btn-secondary" href={`/players/${player.slug}/og.png`} style="margin-left: 0.4rem;">View Share Card PNG</a>
+        <a class="btn btn-secondary" href={`/players/${player.slug}/og.png`}>View Share Card PNG</a>
       </div>
     </div>
   </section>
+
+  {relatedPlayers.length > 0 && (
+    <section class="card">
+      <div class="section-header">
+        <h2>Connected Cricketers &amp; Pathway Peers</h2>
+        <span class="muted">Shared schools, origin clubs, U19 cohorts &amp; franchise teammates</span>
+      </div>
+      <div class="grid-3">
+        {relatedPlayers.map((peer) => (
+          <div class="card-alt" style="margin-bottom: 0;">
+            <Badge variant="gold">{peer.connectionReason}</Badge>
+            <h3 style="margin: 0.45rem 0 0.2rem;">
+              <a href={`/players/${peer.slug}`}>{peer.fullName}</a>
+            </h3>
+            <p class="muted" style="margin: 0 0 0.5rem; font-size: 0.875rem;">
+              {peer.nationality} · {formatRoleLabel(peer.role)}
+            </p>
+            <a href={`/compare?p1=${player.slug}&p2=${peer.slug}`} style="font-size: 0.875rem; font-weight: 600;">
+              Compare side-by-side →
+            </a>
+          </div>
+        ))}
+      </div>
+    </section>
+  )}
 
   <section class="card">
     <div class="section-header">
@@ -175,7 +244,13 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
                 <td data-label="Team">
                   <a href={`/teams/${s.teamSlug}`}>{s.teamName}</a>
                 </td>
-                <td data-label="Season">{s.seasonLabel}</td>
+                <td data-label="Season">
+                  {s.competitionSlug === 'icc-u19-world-cup' || s.competitionSlug === 'icc-womens-u19-t20-world-cup' ? (
+                    <a href={`/world-cup/u19/${s.seasonStartYear}`}><strong>{s.seasonLabel}</strong></a>
+                  ) : (
+                    s.seasonLabel
+                  )}
+                </td>
                 <td data-label="Format & Tier">
                   <Badge variant={s.format === 'franchise_t20' ? 'gold' : s.tierLevel === 1 ? 'crimson' : 'green'}>
                     {formatFormatLabel(s.format)}

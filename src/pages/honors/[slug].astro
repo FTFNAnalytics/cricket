@@ -1,0 +1,77 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildBreadcrumbJsonLd, buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatNumber } from '../../lib/format';
+
+const { slug } = Astro.params;
+const repo = getRepository();
+const data = slug ? await repo.getHonorsBySlug(slug, 250) : null;
+
+if (!data) {
+  return new Response('Honor category not found', { status: 404 });
+}
+
+const { category, recipients } = data;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = [
+  buildItemListJsonLd(
+    siteUrl,
+    category.label,
+    `/honors/${category.slug}`,
+    recipients.slice(0, 50).map((r) => ({ name: r.playerName, path: `/players/${r.playerSlug}` })),
+  ),
+  buildBreadcrumbJsonLd(siteUrl, [
+    { name: 'Home', path: '/' },
+    { name: 'Honors', path: '/honors' },
+    { name: category.label, path: `/honors/${category.slug}` },
+  ]),
+];
+---
+<BaseLayout
+  title={`${category.label} — Verified Cricket Honors Archive`}
+  description={category.description}
+  canonicalPath={`/honors/${category.slug}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/honors">Honors</a> / <span>{category.label}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{formatNumber(category.count)} Verified Records · {formatNumber(category.uniquePlayers)} Distinct Players</div>
+    <h1>{category.label}</h1>
+    <p>{category.description}</p>
+  </section>
+
+  <section class="card">
+    <p class="muted" style="margin-top: 0;">
+      Showing latest {formatNumber(recipients.length)} verified entries ordered by year.
+    </p>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Honor / Title</th>
+            <th>Team / Nation</th>
+            <th class="num">Year</th>
+            <th>Category</th>
+          </tr>
+        </thead>
+        <tbody>
+          {recipients.map((r) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${r.playerSlug}`}><strong>{r.playerName}</strong></a></td>
+              <td data-label="Honor / Title">{r.title}</td>
+              <td data-label="Team / Nation">{r.teamOrNation}</td>
+              <td class="num" data-label="Year">{r.year ?? '—'}</td>
+              <td data-label="Category"><Badge variant={r.gender === 'women' ? 'gold' : 'green'}>{r.gender === 'women' ? 'Women’s' : 'Men’s'}</Badge></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>
