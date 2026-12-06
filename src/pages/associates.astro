@@ -1,0 +1,78 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { buildDatasetJsonLd, getSiteUrl } from '../lib/seo';
+import { formatNumber, formatRoleLabel } from '../lib/format';
+
+const repo = getRepository();
+const { players, nations } = await repo.getAssociateBreakthroughs();
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildDatasetJsonLd(
+  siteUrl,
+  'ICC Associate Nations Breakthrough Hub',
+  'Tracks cricketers from Nepal, USA, Canada, Scotland, Netherlands, Namibia, Singapore, Ireland, and Afghanistan breaking into global T20 franchises and Full Member cricket.',
+  '/associates',
+);
+---
+<BaseLayout
+  title="Associate Nations Breakthrough Hub — Nepal, USA, Netherlands, Namibia & More"
+  description="Track players from ICC Associate Nations and recent Full Member graduates (Afghanistan, Ireland) breaking into IPL, BBL, CPL, ILT20, and MLC."
+  canonicalPath="/associates"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Beyond the Big Three · Polycentric Cricket Mobility</div>
+    <h1>Associate Nations Breakthrough Hub</h1>
+    <p>Universal T20I status and global franchise leagues (IPL, BBL, CPL, ILT20, MLC) have created a new professional ladder for players from Nepal, USA, Netherlands, Namibia, Singapore, Scotland, and Canada.</p>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Associate-to-Franchise &amp; Global Breakthroughs ({players.length})</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>National Pathway</th>
+            <th>Role</th>
+            <th class="num">Intl Matches</th>
+            <th class="num">Franchise T20</th>
+            <th>Leagues</th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((p) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+              <td data-label="National Pathway">
+                <strong>{p.nationality}</strong> ({p.nationalTeamCodes.join(' → ')})
+              </td>
+              <td data-label="Role">{formatRoleLabel(p.role)}</td>
+              <td class="num" data-label="Intl Matches">{formatNumber(p.testMatches + p.odiMatches + p.t20iMatches)}</td>
+              <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)}</td>
+              <td data-label="Leagues">
+                <div class="badge-row">
+                  {p.t20LeagueCodes.map((code) => <Badge variant="gold">{code}</Badge>)}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Featured Associate Nation Profiles</h2>
+    <div class="grid-3">
+      {nations.map((n) => (
+        <div class="card-alt" style="margin-bottom: 0;">
+          <Badge variant="gold">{n.code} · {n.region}</Badge>
+          <h3 style="margin: 0.5rem 0 0.25rem;"><a href={`/nations/${n.code.toLowerCase()}`}>{n.name}</a></h3>
+          <p class="muted" style="margin: 0; font-size: 0.875rem;">{n.summary}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+</BaseLayout>

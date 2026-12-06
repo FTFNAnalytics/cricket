@@ -1,0 +1,22 @@
+[Unit]
+Description=The Long Road: Cricket (Astro SSR Standalone)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=longroad
+Group=longroad
+WorkingDirectory=/srv/long-road-cricket/current
+EnvironmentFile=/etc/long-road-cricket/env
+ExecStart=/usr/bin/node /srv/long-road-cricket/current/dist/server/entry.mjs
+Restart=on-failure
+RestartSec=3
+MemoryMax=1G
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

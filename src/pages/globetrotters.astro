@@ -1,0 +1,72 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { buildDatasetJsonLd, buildItemListJsonLd, getSiteUrl } from '../lib/seo';
+import { formatNumber, formatRoleLabel } from '../lib/format';
+
+const repo = getRepository();
+const players = await repo.getGlobetrotters(3);
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = [
+  buildDatasetJsonLd(
+    siteUrl,
+    'The Global T20 Franchise Passport (Globetrotters Leaderboard)',
+    'Men’s and women’s cricketers ranked by distinct global T20 franchise leagues played across IPL, WPL, BBL, WBBL, PSL, CPL, WCPL, SA20, The Hundred, ILT20, and MLC.',
+    '/globetrotters',
+  ),
+  buildItemListJsonLd(
+    siteUrl,
+    'Top T20 Franchise Globetrotters',
+    '/globetrotters',
+    players.map((p) => ({ name: p.fullName, path: `/players/${p.slug}` })),
+  ),
+];
+---
+<BaseLayout
+  title="Global T20 Franchise Passport — Cricket Globetrotters"
+  description="Ranked leaderboard of men’s and women’s cricketers who have competed across the most global T20 franchise leagues (IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, ILT20, MLC)."
+  canonicalPath="/globetrotters"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Multi-Continent Franchise Mobility</div>
+    <h1>The Global T20 Franchise Passport</h1>
+    <p>Cricketers who have suited up across 3+ major global T20 &amp; 100-ball franchise leagues — from 7-league titans like Rashid Khan, Nicholas Pooran, and Andre Russell to women’s franchise pioneers Marizanne Kapp, Sophie Devine, and Hayley Matthews.</p>
+  </section>
+
+  <section class="card">
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Nation</th>
+            <th>Category</th>
+            <th class="num">Leagues</th>
+            <th class="num">Matches</th>
+            <th class="num">Runs / Wkts</th>
+            <th>League Passport</th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((p) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+              <td data-label="Nation">{p.nationality}</td>
+              <td data-label="Category">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</td>
+              <td class="num" data-label="Leagues"><strong>{p.distinctT20Leagues}</strong></td>
+              <td class="num" data-label="Matches">{formatNumber(p.franchiseT20Matches)}</td>
+              <td class="num" data-label="Runs / Wkts">{formatNumber(p.franchiseT20Runs)} / {formatNumber(p.franchiseT20Wickets)}</td>
+              <td data-label="League Passport">
+                <div class="badge-row">
+                  {p.t20LeagueCodes.map((code) => <Badge variant="gold">{code}</Badge>)}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

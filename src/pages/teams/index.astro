@@ -1,0 +1,56 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatTeamTypeLabel } from '../../lib/format';
+
+const repo = getRepository();
+const teams = await repo.listTeams(['national_team', 'a_team', 'u19_team', 'franchise', 'domestic_state', 'county']);
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildItemListJsonLd(
+  siteUrl,
+  'National Teams, T20 Franchises, States & Counties',
+  '/teams',
+  teams.map((t) => ({ name: t.name, path: `/teams/${t.slug}` })),
+);
+---
+<BaseLayout
+  title="Teams — National Sides, T20 Franchises, States & Counties"
+  description="Explore national teams, U19 squads, IPL/WPL/BBL/PSL/CPL/SA20/MLC franchises, Ranji/Shield states, and English First-Class counties."
+  canonicalPath="/teams"
+  jsonLd={jsonLd}
+>
+  <section class="card">
+    <div class="section-header">
+      <h1 style="margin: 0;">National Teams, Franchises &amp; Domestic Sides ({teams.length})</h1>
+      <a href="/clubs">View Grade Clubs, Schools &amp; Academies →</a>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Team</th>
+            <th>Type</th>
+            <th>Country / Region</th>
+            <th>Founded</th>
+          </tr>
+        </thead>
+        <tbody>
+          {teams.map((t) => (
+            <tr>
+              <td data-label="Team"><a href={`/teams/${t.slug}`}><strong>{t.name}</strong></a></td>
+              <td data-label="Type">
+                <Badge variant={t.teamType === 'franchise' ? 'gold' : t.teamType === 'national_team' ? 'crimson' : 'green'}>
+                  {formatTeamTypeLabel(t.teamType)}
+                </Badge>
+              </td>
+              <td data-label="Country / Region">{t.country}{t.region ? ` · ${t.region}` : ''}</td>
+              <td data-label="Founded">{t.foundedYear ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

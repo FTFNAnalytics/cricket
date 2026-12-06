@@ -1,0 +1,34 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { GLOSSARY_TERMS } from '../lib/glossary-data';
+import { buildGlossaryJsonLd, getSiteUrl } from '../lib/seo';
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildGlossaryJsonLd(siteUrl, GLOSSARY_TERMS);
+---
+<BaseLayout
+  title="Cricket Pathway Glossary — Formats, Auctions, Quotas & Governance"
+  description="Clear definitions of First-Class vs. List A cricket, IPL/WPL auctions vs. retention, Kolpak & overseas quotas, ICC Full Member vs. Associate status, and Cricsheet evidence tiers."
+  canonicalPath="/glossary"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Reference Guide · DefinedTermSet</div>
+    <h1>Cricket Pathway &amp; Format Glossary</h1>
+    <p>Plain-language reference explaining how cricket’s multi-format pyramid, franchise auctions, overseas quotas, and ICC eligibility rules shape player careers.</p>
+  </section>
+
+  {GLOSSARY_TERMS.map((item) => (
+    <article id={item.slug} class="card">
+      <div class="badge-row" style="margin-bottom: 0.45rem;">
+        <Badge variant="gold">{item.category}</Badge>
+      </div>
+      <h2 style="margin: 0 0 0.5rem;">{item.term}</h2>
+      <p style="margin-top: 0;">{item.definition}</p>
+      <p class="muted" style="margin-bottom: 0;">
+        <strong>Why it matters for talent pathways:</strong> {item.pathwayRelevance}
+      </p>
+    </article>
+  ))}
+</BaseLayout>

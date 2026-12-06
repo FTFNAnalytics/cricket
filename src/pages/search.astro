@@ -1,0 +1,120 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { formatFormatLabel, formatRoleLabel, formatTeamTypeLabel } from '../lib/format';
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const repo = getRepository();
+const results = q ? await repo.search(q) : null;
+const hasFilter = q.length > 0;
+---
+<BaseLayout
+  title={hasFilter ? `Search Results for "${q}"` : 'Search Players, Teams, Leagues & Nations'}
+  description="Search men’s and women’s cricketers, international teams, T20 franchises, domestic circuits, Grade clubs, and Associate Nations."
+  canonicalPath="/search"
+  noindex={hasFilter}
+>
+  <section class="card">
+    <h1 style="margin-top: 0;">Search The Long Road: Cricket</h1>
+    <p class="muted">Find cricketers across Test, ODI, T20I, IPL, WPL, BBL, PSL, CPL, County, Shield, Ranji, U19 World Cups, and Grade clubs.</p>
+    <form class="search-form" action="/search" method="get" role="search">
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        value={q}
+        placeholder="e.g., Rashid Khan, Ellyse Perry, Sutherland, IPL, Nepal..."
+        aria-label="Search query"
+      />
+      <button class="btn btn-primary" type="submit">Search</button>
+    </form>
+  </section>
+
+  {results && (
+    <>
+      <section class="card">
+        <div class="section-header">
+          <h2>Players ({results.players.length})</h2>
+        </div>
+        {results.players.length === 0 ? (
+          <p class="muted">No players matched “{q}”.</p>
+        ) : (
+          <div class="table-wrap">
+            <table class="data-table responsive-table">
+              <thead>
+                <tr>
+                  <th>Player</th>
+                  <th>Nation</th>
+                  <th>Role</th>
+                  <th class="num">Test / ODI / T20I</th>
+                  <th class="num">Franchise T20</th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.players.map((p) => (
+                  <tr>
+                    <td data-label="Player">
+                      <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
+                      {!p.isIndexable && <Badge variant="slate">Unverified Stub</Badge>}
+                    </td>
+                    <td data-label="Nation">{p.nationality}</td>
+                    <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                    <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                    <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <div class="grid-2">
+        <section class="card">
+          <h2>Competitions ({results.competitions.length})</h2>
+          {results.competitions.length === 0 ? (
+            <p class="muted">No competitions matched “{q}”.</p>
+          ) : (
+            <ul>
+              {results.competitions.map((c) => (
+                <li>
+                  <a href={`/competitions/${c.slug}`}><strong>{c.name}</strong></a> — {formatFormatLabel(c.format)} ({c.country})
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section class="card">
+          <h2>Teams, Franchises &amp; Feeder Clubs ({results.teams.length})</h2>
+          {results.teams.length === 0 ? (
+            <p class="muted">No teams or clubs matched “{q}”.</p>
+          ) : (
+            <ul>
+              {results.teams.map((t) => (
+                <li>
+                  <a href={['grade_club', 'school', 'academy', 'university'].includes(t.teamType) ? `/clubs/${t.slug}` : `/teams/${t.slug}`}>
+                    <strong>{t.name}</strong>
+                  </a>{' '}
+                  — {formatTeamTypeLabel(t.teamType)} ({t.country})
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {results.nations.length > 0 && (
+        <section class="card">
+          <h2>Nations ({results.nations.length})</h2>
+          <div class="badge-row">
+            {results.nations.map((n) => (
+              <a class="badge badge-green" href={`/nations/${n.code.toLowerCase()}`}>{n.name} ({n.code})</a>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
+  )}
+</BaseLayout>

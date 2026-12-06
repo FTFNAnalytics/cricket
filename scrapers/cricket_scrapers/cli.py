@@ -1,0 +1,80 @@
+"""CLI entry point for The Long Road: Cricket ingestion waves (Wave A, Wave B, Wave C)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from .adapters import cricsheet_domestic, cricsheet_franchises, cricsheet_intl, cricsheet_people
+from .cache import SnapshotCache
+from .loader import PostgresLoader
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cricket-scrapers",
+        description="The Long Road: Cricket — Open Cricsheet & Wikidata ingestion CLI",
+    )
+    parser.add_argument(
+        "wave",
+        choices=["people", "intl", "franchises", "domestic", "all"],
+        help="Ingestion wave to execute",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        default=".raw_cache",
+        help="Path to SHA-256 snapshot cache directory",
+    )
+    parser.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL", ""),
+        help="PostgreSQL connection string (omit for dry-run)",
+    )
+    parser.add_argument("--force", action="store_true", help="Force re-download ignoring snapshot cache")
+    parser.add_argument("--dry-run", action="store_true", help="Parse & aggregate without writing to PostgreSQL")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    cache = SnapshotCache(args.cache_dir)
+    results = []
+
+    if args.wave in {"people", "all"}:
+        results.append(cricsheet_people.run(cache=cache, force=args.force))
+    if args.wave in {"intl", "all"}:
+        results.append(cricsheet_intl.run(cache=cache, force=args.force))
+    if args.wave in {"franchises", "all"}:
+        results.append(cricsheet_franchises.run(cache=cache, force=args.force))
+    if args.wave in {"domestic", "all"}:
+        results.append(cricsheet_domestic.run(cache=cache, force=args.force))
+
+    for res in results:
+        print(
+            f"[{res.adapter_name}] people={len(res.people)} seasons={len(res.competition_seasons)} "
+            f"player_seasons={len(res.player_seasons)} honors={len(res.honors)}"
+        )
+
+    if args.dry_run or not args.database_url:
+        print("Dry run complete (DATABASE_URL unset or --dry-run specified).")
+        return 0
+
+    loader = PostgresLoader(args.database_url)
+    for res in results:
+        if res.people:
+            loader.upsert_people(res.people)
+        if res.competition_seasons:
+            loader.upsert_competition_seasons(res.competition_seasons)
+        if res.player_seasons:
+            loader.upsert_player_seasons(res.player_seasons)
+        if res.honors:
+            loader.insert_honors(res.honors)
+
+    loader.refresh_materialized_views()
+    print("PostgreSQL load & refresh_cricket_materialized_views() complete.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

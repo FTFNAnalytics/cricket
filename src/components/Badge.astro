@@ -1,0 +1,7 @@
+---
+interface Props {
+  variant?: 'green' | 'crimson' | 'gold' | 'slate';
+}
+const { variant = 'green' } = Astro.props;
+---
+<span class={`badge badge-${variant}`}><slot /></span>

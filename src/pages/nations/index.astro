@@ -1,0 +1,57 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+
+const repo = getRepository();
+const nations = await repo.listNations();
+const fullMembers = nations.filter((n) => n.status === 'full_member');
+const associates = nations.filter((n) => n.status === 'associate');
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildItemListJsonLd(
+  siteUrl,
+  'ICC Full Member & Associate Cricket Nations',
+  '/nations',
+  nations.map((n) => ({ name: n.name, path: `/nations/${n.code.toLowerCase()}` })),
+);
+---
+<BaseLayout
+  title="Cricket Nations — 12 ICC Full Members & Global Associate Hubs"
+  description="Explore domestic pyramids, international pathways, and franchise mobility across all 12 ICC Full Members and rising Associate Nations."
+  canonicalPath="/nations"
+  jsonLd={jsonLd}
+>
+  <section class="card">
+    <h1 style="margin-top: 0;">ICC Full Members ({fullMembers.length})</h1>
+    <div class="grid-3">
+      {fullMembers.map((n) => (
+        <div class="card-alt" style="margin-bottom: 0;">
+          <Badge variant="crimson">{n.code} · Full Member</Badge>
+          <h3 style="margin: 0.5rem 0 0.25rem;">
+            <a href={`/nations/${n.code.toLowerCase()}`}>{n.name}</a>
+          </h3>
+          <p class="muted" style="margin: 0; font-size: 0.875rem;">{n.boardName} · Test status {n.testStatusYear}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2 style="margin: 0;">Featured Associate Nations ({associates.length})</h2>
+      <a href="/associates">Associate Breakthrough Hub →</a>
+    </div>
+    <div class="grid-3">
+      {associates.map((n) => (
+        <div class="card-alt" style="margin-bottom: 0;">
+          <Badge variant="gold">{n.code} · Associate</Badge>
+          <h3 style="margin: 0.5rem 0 0.25rem;">
+            <a href={`/nations/${n.code.toLowerCase()}`}>{n.name}</a>
+          </h3>
+          <p class="muted" style="margin: 0; font-size: 0.875rem;">{n.boardName} ({n.region})</p>
+        </div>
+      ))}
+    </div>
+  </section>
+</BaseLayout>

@@ -1,0 +1,48 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import Badge from '../../../components/Badge.astro';
+import { getRepository } from '../../../lib/db';
+import { buildDatasetJsonLd, getSiteUrl } from '../../../lib/seo';
+
+const repo = getRepository();
+const cohorts = await repo.listU19Cohorts();
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildDatasetJsonLd(
+  siteUrl,
+  'ICC U19 World Cup Conversion Tracker',
+  'Tracks which ICC Under-19 Cricket World Cup cohorts produced the most Test captains, international caps, and IPL/WPL stars.',
+  '/world-cup/u19',
+);
+---
+<BaseLayout
+  title="ICC U19 World Cup → International Conversion Tracker"
+  description="Track which U19 World Cup cohorts produced the most Test caps, international captains, and IPL/WPL franchise stars."
+  canonicalPath="/world-cup/u19"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Youth-to-Apex Conversion Tracker</div>
+    <h1>ICC U19 World Cup Cohorts</h1>
+    <p>Follow the graduates of global Under-19 World Cups from teenage showcases into Test leadership, ODI/T20 World Cups, and IPL/WPL stardom.</p>
+    <a class="btn btn-primary" href="/pathways/u19-world-cup-to-test">View U19 → Test Pipeline</a>
+  </section>
+
+  <section class="grid-2">
+    {cohorts.map((cohort) => (
+      <article class="card" style="margin-bottom: 0;">
+        <Badge variant="crimson">{cohort.year} · Host: {cohort.hostCountry}</Badge>
+        <h2 style="margin: 0.6rem 0 0.35rem;">
+          <a href={`/world-cup/u19/${cohort.year}`}>{cohort.year} ICC U19 World Cup Cohort</a>
+        </h2>
+        <p class="muted" style="margin: 0 0 0.75rem;">
+          Winner: <strong>{cohort.winner}</strong> · {cohort.testDebuts} Test Graduates · {cohort.iplWplGraduates} IPL/WPL Graduates
+        </p>
+        <div class="badge-row">
+          {cohort.players.map((p) => (
+            <a class="badge badge-green" href={`/players/${p.slug}`}>{p.fullName} ({p.nationalTeamCodes[0] ?? p.nationality})</a>
+          ))}
+        </div>
+      </article>
+    ))}
+  </section>
+</BaseLayout>

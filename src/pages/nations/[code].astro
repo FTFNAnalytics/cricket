@@ -1,0 +1,104 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildNationJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatFormatLabel, formatRoleLabel } from '../../lib/format';
+
+const { code } = Astro.params;
+const repo = getRepository();
+const data = code ? await repo.getNationByCode(code) : null;
+
+if (!data) {
+  return new Response('Nation not found', { status: 404 });
+}
+
+const { nation, players, competitions, teams } = data;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildNationJsonLd(siteUrl, nation);
+---
+<BaseLayout
+  title={`${nation.name} (${nation.code}) — Cricket Talent Pathways`}
+  description={nation.summary}
+  canonicalPath={`/nations/${nation.code.toLowerCase()}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/nations">Nations</a> / <span>{nation.name}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{nation.status === 'full_member' ? 'ICC Full Member' : 'ICC Associate Nation'} · {nation.region} · {nation.boardName}</div>
+    <h1>{nation.name} ({nation.code})</h1>
+    <p>{nation.summary}</p>
+    <div class="badge-row">
+      {nation.testStatusYear && <Badge variant="crimson">Test Status Since {nation.testStatusYear}</Badge>}
+      <Badge variant="gold">{players.length} Tracked Players</Badge>
+      <Badge variant="green">{competitions.length} Domestic / Hosted Competitions</Badge>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Tracked Internationals &amp; Franchise Exports ({players.length})</h2>
+    {players.length === 0 ? (
+      <p class="muted">Players from {nation.name} will appear here as Cricsheet Wave A/B ingestion expands.</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Role</th>
+              <th class="num">Test / ODI / T20I</th>
+              <th class="num">Franchise T20</th>
+              <th>Pathway Badges</th>
+            </tr>
+          </thead>
+          <tbody>
+            {players.map((p) => (
+              <tr>
+                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                <td data-label="Role">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</td>
+                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                <td data-label="Pathway Badges">
+                  <div class="badge-row">
+                    {p.isAllFormat && <Badge variant="green">All-Format</Badge>}
+                    {p.isDualNational && <Badge variant="gold">Dual-National</Badge>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2 style="margin-top: 0;">Competitions in {nation.name}</h2>
+      {competitions.length === 0 ? (
+        <p class="muted">Competes in global ICC international &amp; Associate circuits.</p>
+      ) : (
+        <ul>
+          {competitions.map((c) => (
+            <li><a href={`/competitions/${c.slug}`}><strong>{c.name}</strong></a> ({formatFormatLabel(c.format)})</li>
+          ))}
+        </ul>
+      )}
+    </section>
+    <section class="card">
+      <h2 style="margin-top: 0;">Teams, Franchises &amp; Feeder Clubs</h2>
+      <ul>
+        {teams.map((t) => (
+          <li>
+            <a href={['grade_club', 'school', 'academy', 'university'].includes(t.teamType) ? `/clubs/${t.slug}` : `/teams/${t.slug}`}>
+              <strong>{t.name}</strong>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </div>
+</BaseLayout>

@@ -1,0 +1,72 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatCoverageLabel, formatFormatLabel, formatTierBadge } from '../../lib/format';
+
+const repo = getRepository();
+const competitions = await repo.listCompetitions();
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildItemListJsonLd(
+  siteUrl,
+  'Global Cricket Competitions Pyramid',
+  '/competitions',
+  competitions.map((c) => ({ name: c.name, path: `/competitions/${c.slug}` })),
+);
+---
+<BaseLayout
+  title="Global Cricket Competitions — International, Franchise T20 & Domestic"
+  description="Browse Tier 1–4 men’s and women’s cricket competitions with explicit coverage status: Test, ODI, T20I, IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, Ranji, Shield, County, and U19 World Cups."
+  canonicalPath="/competitions"
+  jsonLd={jsonLd}
+>
+  <section class="card">
+    <h1 style="margin-top: 0;">Global Cricket Competitions ({competitions.length})</h1>
+    <p class="muted">
+      Every competition tracks its format, gender, pyramid tier, and per-season <code>coverage_status</code>.
+    </p>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Competition</th>
+            <th>Format</th>
+            <th>Tier</th>
+            <th>Country / Body</th>
+            <th>Latest Coverage</th>
+          </tr>
+        </thead>
+        <tbody>
+          {competitions.map((c) => {
+            const latest = c.seasons[0];
+            return (
+              <tr>
+                <td data-label="Competition">
+                  <a href={`/competitions/${c.slug}`}><strong>{c.name}</strong></a>
+                  <div class="muted" style="font-size: 0.8125rem;">{c.gender === 'women' ? 'Women’s' : 'Men’s'}</div>
+                </td>
+                <td data-label="Format">
+                  <Badge variant={c.format === 'franchise_t20' ? 'gold' : 'green'}>
+                    {formatFormatLabel(c.format)}
+                  </Badge>
+                </td>
+                <td data-label="Tier">{formatTierBadge(c.tierLevel)}</td>
+                <td data-label="Country / Body">{c.country} · {c.governingBody}</td>
+                <td data-label="Latest Coverage">
+                  {latest ? (
+                    <Badge variant={latest.coverageStatus === 'full_stats' ? 'green' : 'slate'}>
+                      {latest.seasonLabel} · {formatCoverageLabel(latest.coverageStatus)}
+                    </Badge>
+                  ) : (
+                    <Badge variant="slate">Planned</Badge>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

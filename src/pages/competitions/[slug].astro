@@ -1,0 +1,104 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildCompetitionJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatCoverageLabel, formatFormatLabel, formatNumber, formatRoleLabel, formatTierBadge } from '../../lib/format';
+
+const { slug } = Astro.params;
+const repo = getRepository();
+const data = slug ? await repo.getCompetitionBySlug(slug) : null;
+
+if (!data) {
+  return new Response('Competition not found', { status: 404 });
+}
+
+const { competition, alumni } = data;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
+---
+<BaseLayout
+  title={`${competition.name} — Seasons, Coverage & Alumni`}
+  description={competition.description}
+  canonicalPath={`/competitions/${competition.slug}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/competitions">Competitions</a> / <span>{competition.name}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{formatTierBadge(competition.tierLevel)} · {competition.country} · {competition.governingBody}</div>
+    <h1>{competition.name}</h1>
+    <p>{competition.description}</p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatFormatLabel(competition.format)}</Badge>
+      <Badge variant="green">{competition.gender === 'women' ? 'Women’s Competition' : 'Men’s Competition'}</Badge>
+      <Badge variant="slate">{alumni.length} Tracked Alumni in Archive</Badge>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Season Coverage Ledger</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Season</th>
+            <th>Coverage Status</th>
+            <th class="num">Matches Tracked</th>
+            <th class="num">Players Tracked</th>
+            <th>Primary Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {competition.seasons.map((s) => (
+            <tr>
+              <td data-label="Season"><strong>{s.seasonLabel}</strong></td>
+              <td data-label="Coverage Status">
+                <Badge variant={s.coverageStatus === 'full_stats' ? 'green' : 'gold'}>
+                  {formatCoverageLabel(s.coverageStatus)}
+                </Badge>
+              </td>
+              <td class="num" data-label="Matches Tracked">{formatNumber(s.matchesTracked)}</td>
+              <td class="num" data-label="Players Tracked">{formatNumber(s.playersTracked)}</td>
+              <td data-label="Primary Source"><code>{s.sourceId}</code></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Tracked Players &amp; Pathway Alumni ({alumni.length})</h2>
+    {alumni.length === 0 ? (
+      <p class="muted">No individual player stints linked in this pilot slice yet.</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Nation</th>
+              <th>Role</th>
+              <th class="num">Test / ODI / T20I</th>
+              <th class="num">Franchise T20</th>
+            </tr>
+          </thead>
+          <tbody>
+            {alumni.map((p) => (
+              <tr>
+                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                <td data-label="Nation">{p.nationality}</td>
+                <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</BaseLayout>

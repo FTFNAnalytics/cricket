@@ -1,0 +1,67 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatNumber, formatRoleLabel } from '../../lib/format';
+
+const repo = getRepository();
+const players = (await repo.listPlayers(200, 0)).filter((p) => p.isIndexable);
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildItemListJsonLd(
+  siteUrl,
+  'Verified Multi-Format Cricketers Directory',
+  '/players',
+  players.map((p) => ({ name: p.fullName, path: `/players/${p.slug}` })),
+);
+---
+<BaseLayout
+  title="Players Directory — Multi-Format Cricket Pathways"
+  description="Browse verified men’s and women’s cricketers across Test, ODI, T20I, Franchise T20, domestic First-Class/List A, and Associate pathways."
+  canonicalPath="/players"
+  jsonLd={jsonLd}
+>
+  <section class="card">
+    <div class="section-header">
+      <h1 style="margin: 0;">Verified Cricketers Directory</h1>
+      <a class="btn btn-secondary" href="/exports/players.csv">Download Players CSV</a>
+    </div>
+    <p class="muted">
+      Showing {players.length} verified profiles with active multi-format stints. Zero-stint stub records are excluded from public indexable directories.
+    </p>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Nation</th>
+            <th>Category</th>
+            <th class="num">Test</th>
+            <th class="num">ODI</th>
+            <th class="num">T20I</th>
+            <th class="num">Franchise T20</th>
+            <th>Tier</th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((p) => (
+            <tr>
+              <td data-label="Player">
+                <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
+              </td>
+              <td data-label="Nation">{p.nationality} ({p.nationalTeamCodes.join('/')})</td>
+              <td data-label="Category">
+                {p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}
+              </td>
+              <td class="num" data-label="Test">{formatNumber(p.testMatches)}</td>
+              <td class="num" data-label="ODI">{formatNumber(p.odiMatches)}</td>
+              <td class="num" data-label="T20I">{formatNumber(p.t20iMatches)}</td>
+              <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)} ({p.distinctT20Leagues} Lgs)</td>
+              <td data-label="Tier"><Badge variant={p.evidenceTier === 'A' ? 'green' : 'gold'}>Tier {p.evidenceTier}</Badge></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

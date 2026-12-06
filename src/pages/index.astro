@@ -1,0 +1,272 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { buildHomeJsonLd, getSiteName, getSiteUrl } from '../lib/seo';
+import { formatCoverageLabel, formatNumber, formatRoleLabel } from '../lib/format';
+
+const repo = getRepository();
+const [stats, pathways, globetrotters, associates, cohorts, competitions, feeders] = await Promise.all([
+  repo.getSiteStats(),
+  repo.listPathways(),
+  repo.getGlobetrotters(4),
+  repo.getAssociateBreakthroughs(),
+  repo.listU19Cohorts(),
+  repo.listCompetitions(),
+  repo.getFeederRankings(),
+]);
+
+const siteUrl = getSiteUrl(Astro.site);
+const siteName = getSiteName();
+const jsonLd = buildHomeJsonLd(siteUrl, siteName);
+
+const tier1Intl = competitions.filter((c) => c.tierLevel === 1 && ['test', 'odi', 't20i'].includes(c.format));
+const tier1Franchise = competitions.filter((c) => c.tierLevel === 1 && c.format === 'franchise_t20');
+const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
+---
+<BaseLayout
+  title="Global Cricket Talent Pathways & Multi-Format Career Database"
+  description="Trace men’s and women’s cricketers from Grade clubs, cricket schools, U19 World Cups, and First-Class/List A circuits to Test, ODI, T20I, and global Franchise T20 leagues."
+  canonicalPath="/"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Global · Polycentric · Multi-Format · Evidence-Backed</div>
+    <h1>The Long Road: Cricket</h1>
+    <p>
+      Tracing how men’s and women’s cricketers climb from <strong>Grade/Club cricket, schools, U19 World Cups, Ranji Trophy, Sheffield Shield, and County Championship</strong> into <strong>International Cricket (Test, ODI, T20I)</strong> and the world’s premier <strong>Franchise T20 leagues (IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, ILT20, MLC)</strong> across all 12 ICC Full Members and Associate Nations.
+    </p>
+    <form class="search-form" action="/search" method="get" role="search">
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        placeholder="Search players (Virat Kohli, Rashid Khan, Ellyse Perry), leagues, clubs, nations..."
+        aria-label="Search cricket players, leagues, clubs, and nations"
+      />
+      <button class="btn btn-primary" type="submit">Search Archive</button>
+    </form>
+  </section>
+
+  <section class="grid-4" style="margin-bottom: 1.5rem;">
+    <div class="stat-card">
+      <div class="stat-label">Verified Profiles</div>
+      <div class="stat-value">{formatNumber(stats.indexablePlayers)}</div>
+      <div class="stat-sub">Anchored to Cricsheet IDs · Backend: {stats.dataBackend}</div>
+    </div>
+    <div class="stat-card crimson">
+      <div class="stat-label">All-Format Internationals</div>
+      <div class="stat-value">{formatNumber(stats.allFormatCount)}</div>
+      <div class="stat-sub"><a href="/multi-format">Test + ODI + T20I &amp; Dual-Nationals →</a></div>
+    </div>
+    <div class="stat-card gold">
+      <div class="stat-label">T20 Globetrotters</div>
+      <div class="stat-value">{formatNumber(stats.globetrotterCount)}</div>
+      <div class="stat-sub"><a href="/globetrotters">4+ Tier-1 T20 Franchise Leagues →</a></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Associate Breakthroughs</div>
+      <div class="stat-value">{formatNumber(stats.associateCount)}</div>
+      <div class="stat-sub"><a href="/associates">Nepal, USA, NED, NAM, SIN, AFG →</a></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2>The Global Cricket Pyramid</h2>
+      <a href="/competitions">Explore all {stats.totalCompetitions} competitions →</a>
+    </div>
+    <div class="grid-3">
+      <div class="card-alt" style="margin-bottom: 0;">
+        <Badge variant="crimson">Tier 1 · International Apex</Badge>
+        <h3 style="margin: 0.6rem 0 0.4rem;">Test · ODI · T20I</h3>
+        <p class="muted" style="margin-top: 0;">Men’s &amp; Women’s ICC World Test Championship, ODI World Cups, and T20 World Cups.</p>
+        <div class="badge-row">
+          {tier1Intl.map((c) => (
+            <a class="badge badge-green" href={`/competitions/${c.slug}`}>{c.shortName}</a>
+          ))}
+        </div>
+      </div>
+      <div class="card-alt" style="margin-bottom: 0;">
+        <Badge variant="gold">Tier 1 · Global Franchise T20</Badge>
+        <h3 style="margin: 0.6rem 0 0.4rem;">IPL · WPL · BBL · PSL · CPL · SA20</h3>
+        <p class="muted" style="margin-top: 0;">Year-round multi-continent T20 &amp; 100-ball leagues driving player mobility.</p>
+        <div class="badge-row">
+          {tier1Franchise.slice(0, 10).map((c) => (
+            <a class="badge badge-gold" href={`/competitions/${c.slug}`}>{c.shortName}</a>
+          ))}
+        </div>
+      </div>
+      <div class="card-alt" style="margin-bottom: 0;">
+        <Badge variant="green">Tier 2–4 · Domestic, U19 &amp; Grade</Badge>
+        <h3 style="margin: 0.6rem 0 0.4rem;">Ranji · Shield · County · U19 WC</h3>
+        <p class="muted" style="margin-top: 0;">Red-ball First-Class crucibles, state T20 scouting leagues, Grade clubs, and schools.</p>
+        <div class="badge-row">
+          {tier2Domestic.slice(0, 8).map((c) => (
+            <a class="badge badge-slate" href={`/competitions/${c.slug}`}>{c.shortName}</a>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <div class="section-header">
+        <h2>Flagship Pathway Pipelines</h2>
+        <a href="/pathways">All pathways →</a>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Pipeline</th>
+              <th class="num">Graduates</th>
+              <th class="num">Avg Step-Up</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pathways.map((pw) => (
+              <tr>
+                <td data-label="Pipeline">
+                  <a href={`/pathways/${pw.slug}`}><strong>{pw.fromName} → {pw.toName}</strong></a>
+                </td>
+                <td class="num" data-label="Graduates">{pw.graduates.length}</td>
+                <td class="num" data-label="Avg Step-Up">{pw.avgYearsToStepUp} yrs</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-header">
+        <h2>U19 World Cup Conversion Cohorts</h2>
+        <a href="/world-cup/u19">All U19 cohorts →</a>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Cohort</th>
+              <th>Winner</th>
+              <th class="num">Test Caps</th>
+              <th class="num">IPL/WPL</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cohorts.map((c) => (
+              <tr>
+                <td data-label="Cohort">
+                  <a href={`/world-cup/u19/${c.year}`}><strong>{c.year} U19 WC</strong></a> ({c.hostCountry})
+                </td>
+                <td data-label="Winner">{c.winner}</td>
+                <td class="num" data-label="Test Caps">{c.testDebuts}</td>
+                <td class="num" data-label="IPL/WPL">{c.iplWplGraduates}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <div class="section-header">
+        <h2>Global T20 Franchise Passport</h2>
+        <a href="/globetrotters">Full leaderboard →</a>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Nation</th>
+              <th class="num">Leagues</th>
+              <th>Passport</th>
+            </tr>
+          </thead>
+          <tbody>
+            {globetrotters.slice(0, 6).map((p) => (
+              <tr>
+                <td data-label="Player">
+                  <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
+                  <div class="muted" style="font-size: 0.8125rem;">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</div>
+                </td>
+                <td data-label="Nation">{p.nationality}</td>
+                <td class="num" data-label="Leagues"><strong>{p.distinctT20Leagues}</strong></td>
+                <td data-label="Passport">
+                  <div class="badge-row">
+                    {p.t20LeagueCodes.slice(0, 4).map((code) => <Badge variant="gold">{code}</Badge>)}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-header">
+        <h2>Associate Nations Breakthroughs</h2>
+        <a href="/associates">Associate hub →</a>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Pathway</th>
+              <th class="num">Franchise T20</th>
+            </tr>
+          </thead>
+          <tbody>
+            {associates.players.slice(0, 6).map((p) => (
+              <tr>
+                <td data-label="Player">
+                  <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
+                </td>
+                <td data-label="Pathway">{p.nationalTeamCodes.join(' → ')}</td>
+                <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)} M ({p.distinctT20Leagues} Lgs)</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2>Top Grade Clubs, Domestic Sides &amp; Schools</h2>
+      <a href="/feeder-rankings">Feeder rankings →</a>
+    </div>
+    <div class="grid-3">
+      {feeders.slice(0, 6).map((entry) => (
+        <div class="card-alt" style="margin-bottom: 0;">
+          <Badge variant="green">{entry.team.country}</Badge>
+          <h3 style="margin: 0.5rem 0 0.25rem;">
+            <a href={entry.team.teamType === 'grade_club' || entry.team.teamType === 'school' || entry.team.teamType === 'academy' ? `/clubs/${entry.team.slug}` : `/teams/${entry.team.slug}`}>
+              {entry.team.name}
+            </a>
+          </h3>
+          <p class="muted" style="margin: 0 0 0.5rem; font-size: 0.875rem;">
+            {entry.internationalGraduates} Internationals · {entry.testGraduates} Test Caps · {entry.franchiseGraduates} Franchise Pros
+          </p>
+          <div class="badge-row">
+            {entry.notableAlumni.slice(0, 3).map((a) => (
+              <a class="badge badge-slate" href={`/players/${a.slug}`}>{a.fullName}</a>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="notice">
+    <strong>Zero Fabricated Totals · Explicit Coverage Guardrail:</strong> Every competition-season displays its verified <code>coverage_status</code> ({formatCoverageLabel('full_stats')}, {formatCoverageLabel('matchday_sheets')}, {formatCoverageLabel('roster_only')}, or {formatCoverageLabel('planned')}) grounded in Cricsheet CC-BY open match data and official board archives. Need a primer on formats? Read the <a href="/glossary">Cricket Pathway Glossary</a> or <a href="/methodology">Methodology</a>.
+  </section>
+</BaseLayout>

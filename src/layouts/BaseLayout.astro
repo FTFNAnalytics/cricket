@@ -1,0 +1,152 @@
+---
+import '../styles/global.css';
+import JsonLd from '../components/JsonLd.astro';
+import { getSiteName, getSiteUrl } from '../lib/seo';
+
+interface Props {
+  title: string;
+  description: string;
+  canonicalPath?: string;
+  noindex?: boolean;
+  ogImagePath?: string;
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+}
+
+const { title, description, canonicalPath, noindex = false, ogImagePath, jsonLd } = Astro.props;
+const siteName = getSiteName();
+const siteUrl = getSiteUrl(Astro.site);
+const path = canonicalPath ?? Astro.url.pathname;
+const canonicalUrl = `${siteUrl}${path === '/' ? '/' : path.replace(/\/$/, '')}`;
+const ogImageUrl = ogImagePath ? `${siteUrl}${ogImagePath}` : undefined;
+const ga4Id = process.env.PUBLIC_GA4_ID || import.meta.env.PUBLIC_GA4_ID || '';
+
+const navItems = [
+  { href: '/search', label: 'Search' },
+  { href: '/competitions', label: 'Competitions' },
+  { href: '/pathways', label: 'Pathways' },
+  { href: '/world-cup/u19', label: 'U19 WC' },
+  { href: '/globetrotters', label: 'Globetrotters' },
+  { href: '/multi-format', label: 'Multi-Format' },
+  { href: '/associates', label: 'Associates' },
+  { href: '/feeder-rankings', label: 'Feeders' },
+  { href: '/nations', label: 'Nations' },
+  { href: '/compare', label: 'Compare' },
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} | {siteName}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    {noindex && <meta name="robots" content="noindex,follow" />}
+    <meta property="og:title" content={`${title} | ${siteName}`} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={siteName} />
+    {ogImageUrl && (
+      <>
+        <meta property="og:image" content={ogImageUrl} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:image" content={ogImageUrl} />
+      </>
+    )}
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    {jsonLd && <JsonLd data={jsonLd} />}
+    {ga4Id && (
+      <>
+        <script async src={`https://www.googletagmanager.com/gtag/js?id=${ga4Id}`}></script>
+        <script is:inline define:vars={{ ga4Id }}>
+          window.dataLayer = window.dataLayer || [];
+          function gtag() { dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', ga4Id);
+        </script>
+      </>
+    )}
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">LR</span>
+          <span>The Long Road: <span class="brand-sub">Cricket</span></span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          {navItems.map((item) => <a href={item.href}>{item.label}</a>)}
+        </nav>
+        <button
+          id="mobile-menu-toggle"
+          class="mobile-menu-btn"
+          type="button"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+        >
+          Menu
+        </button>
+      </div>
+      <nav id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile Primary">
+        <div class="mobile-drawer-links">
+          {navItems.map((item) => <a href={item.href}>{item.label}</a>)}
+          <a href="/glossary">Glossary</a>
+          <a href="/data-sources">Data Sources</a>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container">
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer-inner">
+        <div>
+          <strong>{siteName}</strong> — Global, polycentric, evidence-backed talent pathways across Men’s &amp; Women’s Test, ODI, T20I, Franchise T20, Domestic First-Class/List A, U19 World Cups, and Grade/School Cricket.
+        </div>
+        <div class="footer-links">
+          <a href="/players">Players</a>
+          <a href="/competitions">Competitions</a>
+          <a href="/teams">Teams</a>
+          <a href="/clubs">Clubs &amp; Schools</a>
+          <a href="/nations">Nations</a>
+          <a href="/pathways">Pathways</a>
+          <a href="/glossary">Glossary</a>
+          <a href="/methodology">Methodology</a>
+          <a href="/data-sources">Data Sources</a>
+          <a href="/citations">Citations</a>
+          <a href="/exports/players.csv">Players CSV</a>
+          <a href="/exports/pathways.csv">Pathways CSV</a>
+          <a href="/about">About</a>
+          <a href="/contact">Contact</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+        </div>
+        <div>
+          Open Cricket Data Attribution: Match &amp; people records grounded in <a href="https://cricsheet.org" style="color: #C89B3C;">Cricsheet.org</a> (CC-BY 4.0), Wikidata (CC0), and official national board archives. Zero fabricated totals or silent homonym merges.
+        </div>
+      </div>
+    </footer>
+
+    <script is:inline>
+      const btn = document.getElementById('mobile-menu-toggle');
+      const drawer = document.getElementById('mobile-nav-drawer');
+      if (btn && drawer) {
+        btn.addEventListener('click', () => {
+          const expanded = btn.getAttribute('aria-expanded') === 'true';
+          btn.setAttribute('aria-expanded', String(!expanded));
+          drawer.classList.toggle('open', !expanded);
+        });
+      }
+    </script>
+  </body>
+</html>

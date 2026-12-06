@@ -1,0 +1,37 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout
+  title="Methodology — Entity Resolution, Coverage Tiers & Zero Fabrication"
+  description="How The Long Road: Cricket resolves homonymous South Asian and global player identities via Cricsheet hex keys, tracks per-season coverage_status, and prevents fabricated totals."
+  canonicalPath="/methodology"
+>
+  <article class="card">
+    <h1 style="margin-top: 0;">Methodology &amp; Engineering Guardrails</h1>
+    <h2>1. Zero Fabricated Data or Silent Estimates</h2>
+    <p>
+      Every competition-season stored in PostgreSQL carries an explicit <code>coverage_status</code>:
+      <code>full_stats</code>, <code>matchday_sheets</code>, <code>roster_only</code>, or <code>planned</code>.
+      We never extrapolate career totals from partial match sheets or invent historical numbers.
+    </p>
+
+    <h2>2. Deterministic 4-Step Entity Resolution (Homonym Safety)</h2>
+    <p>
+      Cricket features high name-collision rates across South Asia, the Caribbean, and Commonwealth countries (for example, multiple distinct players named <em>Muhammad Ali</em>, <em>Rohit Sharma</em>, or <em>Amit Mishra</em>). Our Python resolver executes four strict deterministic steps:
+    </p>
+    <ol>
+      <li><strong>Exact External ID Backbone:</strong> Match directly on Cricsheet’s 8-character hexadecimal <code>identifier</code> (or linked <code>key_wikidata</code> / <code>key_cricinfo</code> / <code>key_cricbuzz</code> from Cricsheet’s open <code>people.csv</code>).</li>
+      <li><strong>Strict Normalized Name + Exact Birth Date:</strong> Match only when romanized normalized names and exact ISO birth dates match a single unique identity.</li>
+      <li><strong>Contextual Name + Team/Season Overlap:</strong> Match only when birth year (within ±1 year) plus corroborating team/season overlap uniquely identifies one record.</li>
+      <li><strong>Ambiguity Hold Queue:</strong> Any remaining collision is routed to <code>entity_resolution_queue</code> with <code>status = 'pending'</code>. Silent auto-merges are prohibited.</li>
+    </ol>
+
+    <h2>3. Evidence Tiers &amp; SEO Hygiene</h2>
+    <ul>
+      <li><strong>Tier A:</strong> Two or more verified <code>full_stats</code> competition-seasons.</li>
+      <li><strong>Tier B:</strong> At least one <code>full_stats</code> season or two <code>matchday_sheets</code> seasons.</li>
+      <li><strong>Tier C:</strong> At least one verified roster or match stint.</li>
+      <li><strong>Tier D (Unverified Stub):</strong> Zero verified stints — automatically served with <code>&lt;meta name="robots" content="noindex,follow"&gt;</code> and excluded from segmented XML sitemaps.</li>
+    </ul>
+  </article>
+</BaseLayout>

@@ -1,0 +1,46 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildDatasetJsonLd, getSiteUrl } from '../../lib/seo';
+
+const repo = getRepository();
+const pathways = await repo.listPathways();
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildDatasetJsonLd(
+  siteUrl,
+  'Global Cricket Conversion Pathways',
+  'Measured competition-to-competition conversion pipelines across U19 World Cups, Ranji Trophy, SMAT, Sheffield Shield, County Championship, and Associate T20Is.',
+  '/pathways',
+);
+---
+<BaseLayout
+  title="Cricket Talent Pathways — Competition-to-Competition Pipelines"
+  description="Measure how players convert from ICC U19 World Cups, Ranji Trophy, Syed Mushtaq Ali Trophy, Sheffield Shield, County Championship, and Associate circuits into Test cricket and IPL/franchise T20."
+  canonicalPath="/pathways"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Directed Pipeline Analytics</div>
+    <h1>Global Cricket Conversion Pathways</h1>
+    <p>Compare traditional red-ball First-Class apprenticeships (Ranji, Shield, County) with white-ball T20 scouting funnels (SMAT, Associate T20Is) and U19 World Cup cohorts.</p>
+    <a class="btn btn-primary" href="/exports/pathways.csv">Download Pathways CSV</a>
+  </section>
+
+  <section class="grid-2">
+    {pathways.map((pw) => (
+      <article class="card" style="margin-bottom: 0;">
+        <Badge variant="gold">{pw.graduates.length} Verified Graduates · Avg {pw.avgYearsToStepUp} yrs</Badge>
+        <h2 style="margin: 0.6rem 0 0.4rem;">
+          <a href={`/pathways/${pw.slug}`}>{pw.headline}</a>
+        </h2>
+        <p class="muted" style="margin-top: 0;">{pw.description}</p>
+        <div class="badge-row">
+          {pw.graduates.slice(0, 5).map((g) => (
+            <a class="badge badge-green" href={`/players/${g.slug}`}>{g.fullName}</a>
+          ))}
+        </div>
+      </article>
+    ))}
+  </section>
+</BaseLayout>

@@ -1,0 +1,82 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildBreadcrumbJsonLd, buildDatasetJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatNumber, formatRoleLabel } from '../../lib/format';
+
+const { slug } = Astro.params;
+const repo = getRepository();
+const pathway = slug ? await repo.getPathwayBySlug(slug) : null;
+
+if (!pathway) {
+  return new Response('Pathway not found', { status: 404 });
+}
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = [
+  buildDatasetJsonLd(siteUrl, pathway.headline, pathway.description, `/pathways/${pathway.slug}`),
+  buildBreadcrumbJsonLd(siteUrl, [
+    { name: 'Home', path: '/' },
+    { name: 'Pathways', path: '/pathways' },
+    { name: pathway.headline, path: `/pathways/${pathway.slug}` },
+  ]),
+];
+---
+<BaseLayout
+  title={pathway.headline}
+  description={pathway.description}
+  canonicalPath={`/pathways/${pathway.slug}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/pathways">Pathways</a> / <span>{pathway.fromName} → {pathway.toName}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{pathway.fromName} → {pathway.toName}</div>
+    <h1>{pathway.headline}</h1>
+    <p>{pathway.description}</p>
+    <div class="badge-row">
+      <Badge variant="gold">{pathway.graduates.length} Verified Graduates</Badge>
+      <Badge variant="green">Avg {pathway.avgYearsToStepUp} Years Step-Up</Badge>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2>Verified Pathway Graduates</h2>
+      <div>
+        <a href={`/competitions/${pathway.fromSlug}`}>{pathway.fromName}</a> · <a href={`/competitions/${pathway.toSlug}`}>{pathway.toName}</a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Nation</th>
+            <th>Role</th>
+            <th class="num">Test</th>
+            <th class="num">ODI</th>
+            <th class="num">T20I</th>
+            <th class="num">Franchise T20</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pathway.graduates.map((p) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+              <td data-label="Nation">{p.nationality}</td>
+              <td data-label="Role">{formatRoleLabel(p.role)}</td>
+              <td class="num" data-label="Test">{formatNumber(p.testMatches)}</td>
+              <td class="num" data-label="ODI">{formatNumber(p.odiMatches)}</td>
+              <td class="num" data-label="T20I">{formatNumber(p.t20iMatches)}</td>
+              <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)} ({p.distinctT20Leagues} Lgs)</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

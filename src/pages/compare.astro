@@ -1,0 +1,94 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { formatNumber, formatRoleLabel } from '../lib/format';
+
+const repo = getRepository();
+const allPlayers = (await repo.listPlayers(200, 0)).filter((p) => p.isIndexable);
+
+const p1Slug = Astro.url.searchParams.get('p1') || 'virat-kohli';
+const p2Slug = Astro.url.searchParams.get('p2') || 'rashid-khan';
+const hasCustomQuery = Astro.url.searchParams.has('p1') || Astro.url.searchParams.has('p2');
+
+const [left, right] = await Promise.all([
+  repo.getPlayerBySlug(p1Slug),
+  repo.getPlayerBySlug(p2Slug),
+]);
+---
+<BaseLayout
+  title="Compare Cricketers — Multi-Format Pathway Side-by-Side"
+  description="Compare any two men’s or women’s cricketers across Test, ODI, T20I, and global Franchise T20 leagues."
+  canonicalPath="/compare"
+  noindex={hasCustomQuery}
+>
+  <section class="card">
+    <h1 style="margin-top: 0;">Multi-Format Player Comparison</h1>
+    <form class="search-form" action="/compare" method="get" style="max-width: 100%;">
+      <select name="p1" aria-label="First player">
+        {allPlayers.map((p) => (
+          <option value={p.slug} selected={p.slug === p1Slug}>{p.fullName} ({p.nationality})</option>
+        ))}
+      </select>
+      <select name="p2" aria-label="Second player">
+        {allPlayers.map((p) => (
+          <option value={p.slug} selected={p.slug === p2Slug}>{p.fullName} ({p.nationality})</option>
+        ))}
+      </select>
+      <button class="btn btn-primary" type="submit">Compare Players</button>
+    </form>
+  </section>
+
+  {left && right && (
+    <section class="card">
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th><a href={`/players/${left.player.slug}`}>{left.player.fullName}</a></th>
+              <th><a href={`/players/${right.player.slug}`}>{right.player.fullName}</a></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-label="Metric"><strong>Nationality &amp; Role</strong></td>
+              <td data-label={left.player.fullName}>{left.player.nationality} · {formatRoleLabel(left.player.role)}</td>
+              <td data-label={right.player.fullName}>{right.player.nationality} · {formatRoleLabel(right.player.role)}</td>
+            </tr>
+            <tr>
+              <td data-label="Metric"><strong>Evidence Tier</strong></td>
+              <td data-label={left.player.fullName}><Badge variant="green">Tier {left.summary.evidenceTier}</Badge></td>
+              <td data-label={right.player.fullName}><Badge variant="green">Tier {right.summary.evidenceTier}</Badge></td>
+            </tr>
+            <tr>
+              <td data-label="Metric"><strong>Test (Mat / Runs / Wkts)</strong></td>
+              <td data-label={left.player.fullName}>{formatNumber(left.summary.testMatches)} / {formatNumber(left.summary.testRuns)} / {formatNumber(left.summary.testWickets)}</td>
+              <td data-label={right.player.fullName}>{formatNumber(right.summary.testMatches)} / {formatNumber(right.summary.testRuns)} / {formatNumber(right.summary.testWickets)}</td>
+            </tr>
+            <tr>
+              <td data-label="Metric"><strong>ODI (Mat / Runs / Wkts)</strong></td>
+              <td data-label={left.player.fullName}>{formatNumber(left.summary.odiMatches)} / {formatNumber(left.summary.odiRuns)} / {formatNumber(left.summary.odiWickets)}</td>
+              <td data-label={right.player.fullName}>{formatNumber(right.summary.odiMatches)} / {formatNumber(right.summary.odiRuns)} / {formatNumber(right.summary.odiWickets)}</td>
+            </tr>
+            <tr>
+              <td data-label="Metric"><strong>T20I (Mat / Runs / Wkts)</strong></td>
+              <td data-label={left.player.fullName}>{formatNumber(left.summary.t20iMatches)} / {formatNumber(left.summary.t20iRuns)} / {formatNumber(left.summary.t20iWickets)}</td>
+              <td data-label={right.player.fullName}>{formatNumber(right.summary.t20iMatches)} / {formatNumber(right.summary.t20iRuns)} / {formatNumber(right.summary.t20iWickets)}</td>
+            </tr>
+            <tr>
+              <td data-label="Metric"><strong>Franchise T20 (Mat / Distinct Leagues)</strong></td>
+              <td data-label={left.player.fullName}>{formatNumber(left.summary.franchiseT20Matches)} M ({left.summary.distinctT20Leagues} Lgs)</td>
+              <td data-label={right.player.fullName}>{formatNumber(right.summary.franchiseT20Matches)} M ({right.summary.distinctT20Leagues} Lgs)</td>
+            </tr>
+            <tr>
+              <td data-label="Metric"><strong>T20 League Passport</strong></td>
+              <td data-label={left.player.fullName}>{left.summary.t20LeagueCodes.join(', ') || '—'}</td>
+              <td data-label={right.player.fullName}>{right.summary.t20LeagueCodes.join(', ') || '—'}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+</BaseLayout>

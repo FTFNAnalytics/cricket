@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cricket-scrapers"
+version = "0.1.0"
+description = "Modular Cricsheet, U19 World Cup, Wikidata, and board scrapers with SHA-256 cache and 4-step deterministic entity resolver for The Long Road: Cricket"
+requires-python = ">=3.12"
+dependencies = [
+  "httpx>=0.27.0",
+  "psycopg[binary]>=3.2.0",
+]
+
+[project.scripts]
+cricket-scrapers = "cricket_scrapers.cli:main"

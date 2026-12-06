@@ -1,0 +1,94 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { buildDatasetJsonLd, getSiteUrl } from '../lib/seo';
+import { formatNumber, formatRoleLabel } from '../lib/format';
+
+const repo = getRepository();
+const { allFormat, dualNationals } = await repo.getMultiFormatAndDualNationals();
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildDatasetJsonLd(
+  siteUrl,
+  'Multi-Format Internationals & Dual-National Cricketers Hub',
+  'Cricketers capped across all three international formats (Test, ODI, T20I) plus dual-national internationals who represented two nations.',
+  '/multi-format',
+);
+---
+<BaseLayout
+  title="Multi-Format Internationals & Dual-National Cricketers"
+  description="Explore men’s and women’s all-format internationals (Test + ODI + T20I) and dual-national cricketers such as Eoin Morgan, Tim David, and Roelof van der Merwe."
+  canonicalPath="/multi-format"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Format Adaptability &amp; International Eligibility</div>
+    <h1>Multi-Format &amp; Dual-Nationals Hub</h1>
+    <p>In an era splitting red-ball purists from franchise T20 specialists, we track the rare athletes who conquered all three international formats — alongside dual-nationals who crossed national boards.</p>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">All-Format Internationals — Test + ODI + T20I ({allFormat.length})</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Nation</th>
+            <th>Category</th>
+            <th class="num">Test</th>
+            <th class="num">ODI</th>
+            <th class="num">T20I</th>
+            <th class="num">Franchise T20</th>
+          </tr>
+        </thead>
+        <tbody>
+          {allFormat.map((p) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+              <td data-label="Nation">{p.nationality}</td>
+              <td data-label="Category">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</td>
+              <td class="num" data-label="Test">{formatNumber(p.testMatches)}</td>
+              <td class="num" data-label="ODI">{formatNumber(p.odiMatches)}</td>
+              <td class="num" data-label="T20I">{formatNumber(p.t20iMatches)}</td>
+              <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)} ({p.distinctT20Leagues} Lgs)</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Dual-National Internationals ({dualNationals.length})</h2>
+    <p class="muted">Players who earned official senior international caps for two different national boards.</p>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>National Boards</th>
+            <th>Role</th>
+            <th class="num">International Matches</th>
+            <th class="num">Franchise T20</th>
+          </tr>
+        </thead>
+        <tbody>
+          {dualNationals.map((p) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+              <td data-label="National Boards">
+                <div class="badge-row">
+                  {p.nationalTeamCodes.map((code) => <Badge variant="gold">{code}</Badge>)}
+                </div>
+              </td>
+              <td data-label="Role">{formatRoleLabel(p.role)}</td>
+              <td class="num" data-label="International Matches">{formatNumber(p.testMatches + p.odiMatches + p.t20iMatches)}</td>
+              <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)} ({p.distinctT20Leagues} Lgs)</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

@@ -1,0 +1,208 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildPersonJsonLd, getSiteUrl } from '../../lib/seo';
+import {
+  formatCoverageLabel,
+  formatDecimal,
+  formatEvidenceTierLabel,
+  formatFormatLabel,
+  formatNumber,
+  formatRoleLabel,
+  formatTierBadge,
+} from '../../lib/format';
+
+const { slug } = Astro.params;
+const repo = getRepository();
+const data = slug ? await repo.getPlayerBySlug(slug) : null;
+
+if (!data) {
+  return new Response('Player not found', { status: 404 });
+}
+
+const { player, summary } = data;
+const noindex = summary.totalStints === 0;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildPersonJsonLd(siteUrl, player, summary);
+
+const originClub = player.originClubSlug ? await repo.getTeamBySlug(player.originClubSlug) : null;
+const originSchool = player.originSchoolSlug ? await repo.getTeamBySlug(player.originSchoolSlug) : null;
+
+const totalRuns = summary.testRuns + summary.odiRuns + summary.t20iRuns + summary.franchiseT20Runs;
+const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWickets + summary.franchiseT20Wickets;
+---
+<BaseLayout
+  title={`${player.fullName} — Cricket Pathway & Multi-Format Career`}
+  description={player.pathwaySummary}
+  canonicalPath={`/players/${player.slug}`}
+  noindex={noindex}
+  ogImagePath={`/players/${player.slug}/og.png`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/players">Players</a> / <span>{player.fullName}</span>
+  </nav>
+
+  {noindex && (
+    <div class="notice">
+      <strong>Unverified Stub Profile (Evidence Tier D · noindex):</strong> Zero verified competition stints are currently attached to this identity. To uphold our zero-fabrication guardrail, this profile is marked <code>noindex,follow</code> and omitted from XML sitemaps until matchday or Cricsheet records are verified.
+    </div>
+  )}
+
+  <section class="hero">
+    <div class="hero-eyebrow">
+      {player.nationality} · {player.gender === 'women' ? 'Women’s Cricket' : 'Men’s Cricket'} · {formatRoleLabel(player.role)}
+    </div>
+    <h1>{player.fullName}</h1>
+    <p>{player.pathwaySummary}</p>
+    <div class="badge-row">
+      {summary.isAllFormat && <Badge variant="gold">All-Format International</Badge>}
+      {summary.distinctT20Leagues >= 4 && <Badge variant="crimson">{summary.distinctT20Leagues}-League T20 Globetrotter</Badge>}
+      {summary.isDualNational && <Badge variant="gold">Dual-National ({player.nationalTeamCodes.join(' / ')})</Badge>}
+      {summary.isAssociateBreakthrough && <Badge variant="green">Associate Breakthrough</Badge>}
+      <Badge variant="slate">{formatEvidenceTierLabel(summary.evidenceTier)}</Badge>
+    </div>
+  </section>
+
+  <section class="grid-4" style="margin-bottom: 1.25rem;">
+    <div class="stat-card">
+      <div class="stat-label">Test Matches</div>
+      <div class="stat-value">{formatNumber(summary.testMatches)}</div>
+      <div class="stat-sub">{formatNumber(summary.testRuns)} runs · {formatNumber(summary.testWickets)} wkts</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">ODI Matches</div>
+      <div class="stat-value">{formatNumber(summary.odiMatches)}</div>
+      <div class="stat-sub">{formatNumber(summary.odiRuns)} runs · {formatNumber(summary.odiWickets)} wkts</div>
+    </div>
+    <div class="stat-card crimson">
+      <div class="stat-label">T20I Matches</div>
+      <div class="stat-value">{formatNumber(summary.t20iMatches)}</div>
+      <div class="stat-sub">{formatNumber(summary.t20iRuns)} runs · {formatNumber(summary.t20iWickets)} wkts</div>
+    </div>
+    <div class="stat-card gold">
+      <div class="stat-label">Franchise T20</div>
+      <div class="stat-value">{formatNumber(summary.franchiseT20Matches)}</div>
+      <div class="stat-sub">{summary.distinctT20Leagues} leagues · {formatNumber(totalRuns)} total runs · {formatNumber(totalWickets)} wkts</div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2 style="margin-top: 0;">Biographical &amp; Identity Anchor</h2>
+      <dl style="display: grid; grid-template-columns: auto 1fr; gap: 0.45rem 1rem; margin: 0;">
+        <dt class="muted"><strong>Nationality</strong></dt>
+        <dd style="margin: 0;">{player.nationality} {player.nationalTeamCodes.length > 0 ? `(${player.nationalTeamCodes.join(', ')})` : ''}</dd>
+        <dt class="muted"><strong>Birth Date</strong></dt>
+        <dd style="margin: 0;">{player.birthDate ?? 'Not yet verified'}</dd>
+        <dt class="muted"><strong>Birthplace</strong></dt>
+        <dd style="margin: 0;">{player.birthCity ? `${player.birthCity}${player.birthRegion ? `, ${player.birthRegion}` : ''}` : 'Not yet verified'}</dd>
+        <dt class="muted"><strong>Batting / Bowling</strong></dt>
+        <dd style="margin: 0;">{player.battingHand ?? '—'} {player.bowlingStyle ? `· ${player.bowlingStyle}` : ''}</dd>
+        {originClub && (
+          <>
+            <dt class="muted"><strong>Origin Club / Academy</strong></dt>
+            <dd style="margin: 0;"><a href={`/clubs/${originClub.team.slug}`}>{originClub.team.name}</a></dd>
+          </>
+        )}
+        {originSchool && (
+          <>
+            <dt class="muted"><strong>Origin School</strong></dt>
+            <dd style="margin: 0;"><a href={`/clubs/${originSchool.team.slug}`}>{originSchool.team.name}</a></dd>
+          </>
+        )}
+        <dt class="muted"><strong>Cricsheet Hex ID</strong></dt>
+        <dd style="margin: 0;"><code>{player.externalIds.cricsheetId ?? 'Pending Cricsheet match'}</code></dd>
+        {player.externalIds.wikidataId && (
+          <>
+            <dt class="muted"><strong>Wikidata Entity</strong></dt>
+            <dd style="margin: 0;"><a href={`https://www.wikidata.org/wiki/${player.externalIds.wikidataId}`}>{player.externalIds.wikidataId}</a></dd>
+          </>
+        )}
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0;">Honors, Caps &amp; Milestones</h2>
+      {player.honors.length === 0 ? (
+        <p class="muted">No verified international caps or honors recorded yet.</p>
+      ) : (
+        <ul style="margin: 0; padding-left: 1.2rem;">
+          {player.honors.map((h) => (
+            <li style="margin-bottom: 0.45rem;">
+              <strong>{h.title}</strong> {h.year ? `(${h.year})` : ''} — {h.teamOrNation}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div style="margin-top: 1rem;">
+        <a class="btn btn-secondary" href={`/compare?p1=${player.slug}`}>Compare {player.fullName}</a>
+        <a class="btn btn-secondary" href={`/players/${player.slug}/og.png`} style="margin-left: 0.4rem;">View Share Card PNG</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2>Multi-Format Career &amp; Pathway Matrix ({player.stints.length} Verified Stints)</h2>
+    </div>
+    {player.stints.length === 0 ? (
+      <p class="muted">Zero verified stints recorded. No career totals are extrapolated.</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Competition</th>
+              <th>Team</th>
+              <th>Season</th>
+              <th>Format &amp; Tier</th>
+              <th class="num">Mat</th>
+              <th class="num">Runs</th>
+              <th class="num">Bat Avg / SR</th>
+              <th class="num">Wkts</th>
+              <th class="num">Bowl Avg / Econ</th>
+              <th>Coverage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {player.stints.map((s) => (
+              <tr>
+                <td data-label="Competition">
+                  <a href={`/competitions/${s.competitionSlug}`}><strong>{s.competitionName}</strong></a>
+                </td>
+                <td data-label="Team">
+                  <a href={`/teams/${s.teamSlug}`}>{s.teamName}</a>
+                </td>
+                <td data-label="Season">{s.seasonLabel}</td>
+                <td data-label="Format & Tier">
+                  <Badge variant={s.format === 'franchise_t20' ? 'gold' : s.tierLevel === 1 ? 'crimson' : 'green'}>
+                    {formatFormatLabel(s.format)}
+                  </Badge>
+                  <div class="muted" style="font-size: 0.75rem; margin-top: 0.2rem;">{formatTierBadge(s.tierLevel)}</div>
+                </td>
+                <td class="num" data-label="Mat">{formatNumber(s.matches)}</td>
+                <td class="num" data-label="Runs">{formatNumber(s.runs)}</td>
+                <td class="num" data-label="Bat Avg / SR">
+                  {s.battingAvg !== undefined ? formatDecimal(s.battingAvg) : '—'}
+                  {s.strikeRate !== undefined ? ` / ${formatDecimal(s.strikeRate, 1)}` : ''}
+                </td>
+                <td class="num" data-label="Wkts">{formatNumber(s.wickets)}</td>
+                <td class="num" data-label="Bowl Avg / Econ">
+                  {s.bowlingAvg !== undefined ? formatDecimal(s.bowlingAvg) : '—'}
+                  {s.economy !== undefined ? ` / ${formatDecimal(s.economy)}` : ''}
+                </td>
+                <td data-label="Coverage">
+                  <Badge variant={s.coverageStatus === 'full_stats' ? 'green' : 'slate'}>
+                    {formatCoverageLabel(s.coverageStatus)}
+                  </Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</BaseLayout>

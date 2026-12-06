@@ -1,0 +1,29 @@
+{
+  "name": "the-long-road-cricket",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --port 3630",
+    "build": "astro build",
+    "preview": "astro preview --port 3630",
+    "start": "node ./dist/server/entry.mjs",
+    "check": "astro check",
+    "verify:ssr": "node ./scripts/verify-release.mjs",
+    "verify:release": "npm run check && npm run build && node ./scripts/verify-release.mjs",
+    "test:scrapers": "PYTHONPATH=scrapers python3 -m unittest discover -s scrapers/tests -v"
+  },
+  "dependencies": {
+    "@astrojs/node": "^9.0.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "astro": "^5.0.0",
+    "pg": "^8.13.1",
+    "satori": "^0.12.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.4",
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=The Long Road: Cricket — Weekly Open Cricsheet & Board Data Refresh
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=longroad
+Group=longroad
+WorkingDirectory=/srv/long-road-cricket/current
+EnvironmentFile=/etc/long-road-cricket/env
+ExecStart=/srv/long-road-cricket/venv/bin/python -m cricket_scrapers.cli all --cache-dir /srv/long-road-cricket/raw_cache
+ExecStartPost=/usr/bin/find /var/cache/nginx/longroad_cricket -type f -delete
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true

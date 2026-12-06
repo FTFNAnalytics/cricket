@@ -1,0 +1,72 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRepository } from '../../lib/db';
+import { buildTeamJsonLd, getSiteUrl } from '../../lib/seo';
+import { formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
+
+const { slug } = Astro.params;
+const repo = getRepository();
+const data = slug ? await repo.getTeamBySlug(slug) : null;
+
+if (!data) {
+  return new Response('Team not found', { status: 404 });
+}
+
+const { team, alumni } = data;
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
+---
+<BaseLayout
+  title={`${team.name} — Roster & Talent Pathway Profile`}
+  description={team.summary}
+  canonicalPath={`/teams/${team.slug}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/teams">Teams</a> / <span>{team.name}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{formatTeamTypeLabel(team.teamType)} · {team.country}{team.region ? ` · ${team.region}` : ''}</div>
+    <h1>{team.name}</h1>
+    <p>{team.summary}</p>
+    <div class="badge-row">
+      <Badge variant="gold">{team.shortName}</Badge>
+      {team.foundedYear && <Badge variant="slate">Founded {team.foundedYear}</Badge>}
+      <Badge variant="green">{alumni.length} Tracked Players</Badge>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Where Their Talent Goes &amp; Roster Alumni ({alumni.length})</h2>
+    {alumni.length === 0 ? (
+      <p class="muted">No verified player stints recorded for this team yet.</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Nation</th>
+              <th>Role</th>
+              <th class="num">Test / ODI / T20I</th>
+              <th class="num">Franchise T20</th>
+            </tr>
+          </thead>
+          <tbody>
+            {alumni.map((p) => (
+              <tr>
+                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                <td data-label="Nation">{p.nationality}</td>
+                <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</BaseLayout>
