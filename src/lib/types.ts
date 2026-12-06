@@ -258,3 +258,18 @@ export interface GlossaryTerm {
   definition: string;
   pathwayRelevance: string;
 }
+
+export interface PlayerFilterOptions {
+  format?: 'all' | 'all_format' | 'test' | 'odi' | 't20i' | 'franchise_t20' | 'associate';
+  gender?: 'all' | 'men' | 'women';
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PaginatedPlayers {
+  items: PlayerCareerSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}

@@ -7,6 +7,7 @@ export const GET: APIRoute = async ({ site }) => {
 Allow: /
 Disallow: /search?
 Disallow: /compare?
+Disallow: /players?
 
 Sitemap: ${baseUrl}/sitemap-index.xml
 `;

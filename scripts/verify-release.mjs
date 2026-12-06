@@ -158,6 +158,16 @@ try {
       mustNotInclude: ['<meta name="robots" content="noindex'],
     },
     {
+      path: '/coverage',
+      mustInclude: ['Data Coverage &amp; Ingestion Ledger', 'Full Stats Seasons', 'coverage_status'],
+      mustNotInclude: ['<meta name="robots" content="noindex'],
+    },
+    {
+      path: '/players?format=all_format&gender=women',
+      mustInclude: ['Verified Cricketers Directory', 'Ellyse Perry', 'noindex,follow'],
+      mustNotInclude: [],
+    },
+    {
       path: '/data-sources',
       mustInclude: ['Cricsheet.org', 'CC-BY 4.0', 'Wikidata'],
       mustNotInclude: ['<meta name="robots" content="noindex'],

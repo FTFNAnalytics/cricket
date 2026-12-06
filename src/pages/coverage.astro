@@ -1,0 +1,124 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/Badge.astro';
+import { getRepository } from '../lib/db';
+import { buildDatasetJsonLd, getSiteUrl } from '../lib/seo';
+import { formatCoverageLabel, formatFormatLabel, formatNumber, formatTierBadge } from '../lib/format';
+
+const repo = getRepository();
+const [stats, competitions] = await Promise.all([
+  repo.getSiteStats(),
+  repo.listCompetitions(),
+]);
+
+const statusCounts = { full_stats: 0, matchday_sheets: 0, roster_only: 0, planned: 0 };
+let totalMatchesTracked = 0;
+let totalSeasonsTracked = 0;
+
+for (const c of competitions) {
+  for (const s of c.seasons) {
+    statusCounts[s.coverageStatus] += 1;
+    totalMatchesTracked += s.matchesTracked;
+    totalSeasonsTracked += 1;
+  }
+}
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = buildDatasetJsonLd(
+  siteUrl,
+  'The Long Road: Cricket Data Coverage & Ingestion Ledger',
+  'Real-time transparency ledger showing verified coverage_status, matches tracked, and players tracked for every competition-season in the archive.',
+  '/coverage',
+);
+---
+<BaseLayout
+  title="Data Coverage Ledger — Zero-Fabrication Transparency"
+  description="Inspect live per-competition coverage_status (full_stats, matchday_sheets, roster_only, planned), matches tracked, and Cricsheet open data ingestion metrics."
+  canonicalPath="/coverage"
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="hero-eyebrow">Zero Fabricated Totals · Audit Transparency</div>
+    <h1>Data Coverage &amp; Ingestion Ledger</h1>
+    <p>
+      Every competition-season in <strong>The Long Road: Cricket</strong> carries an explicit <code>coverage_status</code> so researchers know exactly where full ball-by-ball statistics exist versus matchday sheets or roster-only coverage.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">Backend: {stats.dataBackend}</Badge>
+      <Badge variant="green">{formatNumber(stats.totalPlayers)} People in Registry</Badge>
+      <Badge variant="crimson">{formatNumber(stats.indexablePlayers)} Indexable Profiles</Badge>
+    </div>
+  </section>
+
+  <section class="grid-4" style="margin-bottom: 1.5rem;">
+    <div class="stat-card">
+      <div class="stat-label">Full Stats Seasons</div>
+      <div class="stat-value">{formatNumber(statusCounts.full_stats)}</div>
+      <div class="stat-sub">Ball-by-ball verified via Cricsheet</div>
+    </div>
+    <div class="stat-card gold">
+      <div class="stat-label">Matchday Sheets</div>
+      <div class="stat-value">{formatNumber(statusCounts.matchday_sheets)}</div>
+      <div class="stat-sub">Official board &amp; U19 records</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Roster Only / Planned</div>
+      <div class="stat-value">{formatNumber(statusCounts.roster_only + statusCounts.planned)}</div>
+      <div class="stat-sub">Never silently extrapolated</div>
+    </div>
+    <div class="stat-card crimson">
+      <div class="stat-label">Tracked Matches</div>
+      <div class="stat-value">{formatNumber(totalMatchesTracked)}</div>
+      <div class="stat-sub">Across {formatNumber(totalSeasonsTracked)} seasons · {formatNumber(stats.totalStints)} player-seasons</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <h2>Competition-by-Competition Coverage Breakdown ({competitions.length})</h2>
+      <a href="/data-sources">Sources &amp; Cricsheet CC-BY →</a>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Competition</th>
+            <th>Format &amp; Tier</th>
+            <th class="num">Seasons</th>
+            <th class="num">Matches</th>
+            <th>Latest Season Coverage</th>
+          </tr>
+        </thead>
+        <tbody>
+          {competitions.map((c) => {
+            const compMatches = c.seasons.reduce((acc, s) => acc + s.matchesTracked, 0);
+            const latest = c.seasons[0];
+            return (
+              <tr>
+                <td data-label="Competition">
+                  <a href={`/competitions/${c.slug}`}><strong>{c.name}</strong></a>
+                  <div class="muted" style="font-size: 0.8125rem;">{c.gender === 'women' ? 'Women’s' : 'Men’s'} · {c.country}</div>
+                </td>
+                <td data-label="Format & Tier">
+                  <Badge variant={c.format === 'franchise_t20' ? 'gold' : 'green'}>{formatFormatLabel(c.format)}</Badge>
+                  <div class="muted" style="font-size: 0.75rem; margin-top: 0.2rem;">{formatTierBadge(c.tierLevel)}</div>
+                </td>
+                <td class="num" data-label="Seasons">{formatNumber(c.seasons.length)}</td>
+                <td class="num" data-label="Matches">{formatNumber(compMatches)}</td>
+                <td data-label="Latest Season Coverage">
+                  {latest ? (
+                    <Badge variant={latest.coverageStatus === 'full_stats' ? 'green' : 'slate'}>
+                      {latest.seasonLabel} · {formatCoverageLabel(latest.coverageStatus)}
+                    </Badge>
+                  ) : (
+                    <Badge variant="slate">Planned</Badge>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

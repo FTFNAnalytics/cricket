@@ -25,7 +25,9 @@ INSERT INTO sources (id, name, base_url, license_note, attribution_required) VAL
   ('ecb_domestic', 'ECB County & Premier League Archives', 'https://www.ecb.co.uk', 'Official County Championship, Blast & MCCU records', TRUE),
   ('nz_cricket', 'New Zealand Cricket Archives', 'https://www.nzc.nz', 'Official Plunket Shield & Super Smash records', TRUE),
   ('csa_domestic', 'Cricket South Africa Archives', 'https://cricket.co.za', 'Official CSA 4-Day & schools pathway records', TRUE),
-  ('pcb_domestic', 'Pakistan Cricket Board Archives', 'https://www.pcb.com.pk', 'Official Quaid-e-Azam Trophy & PSL records', TRUE)
+  ('pcb_domestic', 'Pakistan Cricket Board Archives', 'https://www.pcb.com.pk', 'Official Quaid-e-Azam Trophy & PSL records', TRUE),
+  ('cricinfo_key', 'Cricsheet Open key_cricinfo Cross-Key', 'https://cricsheet.org/register/people.csv', 'CC-BY 4.0 cross-key column from Cricsheet people.csv used for deterministic Wikidata P2697 joins', TRUE),
+  ('cricbuzz_key', 'Cricsheet Open key_cricbuzz Cross-Key', 'https://cricsheet.org/register/people.csv', 'CC-BY 4.0 cross-key column from Cricsheet people.csv', TRUE)
 ON CONFLICT (id) DO NOTHING;
 
 -- 2. Teams (National teams, A-teams, U19 teams, franchises, states, counties, grade clubs, schools, universities, academies)

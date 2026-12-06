@@ -47,6 +47,8 @@ class PostgresLoader:
                 CREATE TEMP TABLE _stg_people (
                   cricsheet_id TEXT,
                   wikidata_id TEXT,
+                  cricinfo_id TEXT,
+                  cricbuzz_id TEXT,
                   slug TEXT NOT NULL,
                   full_name TEXT NOT NULL,
                   normalized_name TEXT NOT NULL,
@@ -68,7 +70,7 @@ class PostgresLoader:
             with cur.copy(
                 """
                 COPY _stg_people (
-                  cricsheet_id, wikidata_id, slug, full_name, normalized_name,
+                  cricsheet_id, wikidata_id, cricinfo_id, cricbuzz_id, slug, full_name, normalized_name,
                   birth_date, birth_city, birth_region, nationality, national_team_codes,
                   gender, role, batting_hand, bowling_style, source_url
                 ) FROM STDIN
@@ -84,6 +86,8 @@ class PostgresLoader:
                         (
                             p.cricsheet_id,
                             p.external_ids.get("wikidata"),
+                            p.external_ids.get("cricinfo"),
+                            p.external_ids.get("cricbuzz"),
                             base_slug,
                             p.full_name,
                             norm,
@@ -101,13 +105,31 @@ class PostgresLoader:
                     )
 
             # Update already-linked Cricsheet identities in place (preserves curated slugs like virat-kohli!)
+            # Also expands abbreviated Cricsheet initials (e.g. 'DA Miller' -> 'David Miller') via Wikidata labels
             cur.execute(
                 """
                 UPDATE persons p
                 SET
+                  full_name = CASE
+                    WHEN s.source_url LIKE '%wikidata.org%'
+                      AND LENGTH(s.full_name) > LENGTH(p.full_name)
+                      AND s.full_name !~ '^Q[0-9]+$'
+                      AND s.full_name NOT LIKE 'Player %'
+                    THEN s.full_name
+                    ELSE p.full_name
+                  END,
+                  normalized_name = CASE
+                    WHEN s.source_url LIKE '%wikidata.org%'
+                      AND LENGTH(s.full_name) > LENGTH(p.full_name)
+                      AND s.full_name !~ '^Q[0-9]+$'
+                      AND s.full_name NOT LIKE 'Player %'
+                    THEN s.normalized_name
+                    ELSE p.normalized_name
+                  END,
                   birth_date = COALESCE(s.birth_date, p.birth_date),
                   birth_city = COALESCE(s.birth_city, p.birth_city),
                   birth_region = COALESCE(s.birth_region, p.birth_region),
+                  nationality = CASE WHEN p.nationality = 'Unknown' AND s.nationality <> 'Unknown' THEN s.nationality ELSE p.nationality END,
                   batting_hand = COALESCE(s.batting_hand, p.batting_hand),
                   bowling_style = COALESCE(s.bowling_style, p.bowling_style),
                   updated_at = NOW()
@@ -150,7 +172,7 @@ class PostgresLoader:
             )
             summary.external_ids_upserted += cur.rowcount
 
-            # Link Wikidata external IDs (works for both newly inserted & pre-existing Cricsheet identities)
+            # Link Wikidata, Cricinfo, and Cricbuzz cross-keys from Cricsheet people.csv
             cur.execute(
                 """
                 INSERT INTO person_external_ids (person_id, source_id, external_id, source_url, confidence)
@@ -159,6 +181,32 @@ class PostgresLoader:
                 JOIN person_external_ids pei
                   ON pei.source_id = 'cricsheet' AND pei.external_id = s.cricsheet_id
                 WHERE s.wikidata_id IS NOT NULL AND s.wikidata_id <> ''
+                ON CONFLICT (source_id, external_id) DO NOTHING
+                """
+            )
+            summary.external_ids_upserted += cur.rowcount
+
+            cur.execute(
+                """
+                INSERT INTO person_external_ids (person_id, source_id, external_id, source_url, confidence)
+                SELECT pei.person_id, 'cricinfo_key', s.cricinfo_id, s.source_url, 'exact'
+                FROM _stg_people s
+                JOIN person_external_ids pei
+                  ON pei.source_id = 'cricsheet' AND pei.external_id = s.cricsheet_id
+                WHERE s.cricinfo_id IS NOT NULL AND s.cricinfo_id <> ''
+                ON CONFLICT (source_id, external_id) DO NOTHING
+                """
+            )
+            summary.external_ids_upserted += cur.rowcount
+
+            cur.execute(
+                """
+                INSERT INTO person_external_ids (person_id, source_id, external_id, source_url, confidence)
+                SELECT pei.person_id, 'cricbuzz_key', s.cricbuzz_id, s.source_url, 'exact'
+                FROM _stg_people s
+                JOIN person_external_ids pei
+                  ON pei.source_id = 'cricsheet' AND pei.external_id = s.cricsheet_id
+                WHERE s.cricbuzz_id IS NOT NULL AND s.cricbuzz_id <> ''
                 ON CONFLICT (source_id, external_id) DO NOTHING
                 """
             )
@@ -392,6 +440,182 @@ class PostgresLoader:
                 inserted += cur.rowcount
             conn.commit()
         return inserted
+
+    def enrich_persons_from_stints(self) -> dict[str, int]:
+        """
+        Deterministically derive gender, national_team_codes, nationality, role, and is_all_format
+        from verified Cricsheet match stints so every ingested player has accurate metadata.
+        """
+        code_map_sql = """
+            CASE t.name
+              WHEN 'India' THEN 'IND'
+              WHEN 'Australia' THEN 'AUS'
+              WHEN 'England' THEN 'ENG'
+              WHEN 'Pakistan' THEN 'PAK'
+              WHEN 'New Zealand' THEN 'NZ'
+              WHEN 'South Africa' THEN 'SA'
+              WHEN 'West Indies' THEN 'WI'
+              WHEN 'Sri Lanka' THEN 'SL'
+              WHEN 'Bangladesh' THEN 'BAN'
+              WHEN 'Afghanistan' THEN 'AFG'
+              WHEN 'Ireland' THEN 'IRE'
+              WHEN 'Zimbabwe' THEN 'ZIM'
+              WHEN 'United States of America' THEN 'USA'
+              WHEN 'United States' THEN 'USA'
+              WHEN 'Nepal' THEN 'NEP'
+              WHEN 'Netherlands' THEN 'NED'
+              WHEN 'Scotland' THEN 'SCO'
+              WHEN 'Namibia' THEN 'NAM'
+              WHEN 'Canada' THEN 'CAN'
+              WHEN 'United Arab Emirates' THEN 'UAE'
+              WHEN 'Oman' THEN 'OMA'
+              WHEN 'Papua New Guinea' THEN 'PNG'
+              WHEN 'Singapore' THEN 'SIN'
+              WHEN 'Uganda' THEN 'UGA'
+              WHEN 'Kenya' THEN 'KEN'
+              WHEN 'Hong Kong' THEN 'HKG'
+              WHEN 'Jersey' THEN 'JER'
+              WHEN 'Thailand' THEN 'THA'
+              ELSE NULL
+            END
+        """
+        stats: dict[str, int] = {}
+        with self._connect() as conn, conn.cursor() as cur:
+            # 1. Derive women's gender from verified women's competition appearances
+            cur.execute(
+                """
+                UPDATE persons p
+                SET gender = 'women', updated_at = NOW()
+                WHERE p.gender <> 'women'
+                  AND EXISTS (
+                    SELECT 1 FROM player_seasons ps
+                    JOIN competitions c ON c.id = ps.competition_id
+                    WHERE ps.person_id = p.id AND c.gender = 'women'
+                  )
+                """
+            )
+            stats["women_tagged"] = cur.rowcount
+
+            # 2. Derive national_team_codes and primary nationality from Test/ODI/T20I national team appearances
+            cur.execute(
+                f"""
+                WITH intl_teams AS (
+                  SELECT
+                    ps.person_id,
+                    ARRAY_AGG(DISTINCT code ORDER BY code) FILTER (WHERE code IS NOT NULL) AS codes,
+                    (ARRAY_AGG(
+                      CASE WHEN t.name = 'United States of America' THEN 'United States' ELSE t.name END
+                      ORDER BY ps.season_start_year DESC
+                    ))[1] AS latest_nation
+                  FROM player_seasons ps
+                  JOIN teams t ON t.id = ps.team_id
+                  CROSS JOIN LATERAL (SELECT {code_map_sql} AS code) m
+                  WHERE ps.format IN ('test', 'odi', 't20i')
+                    AND t.team_type = 'national_team'
+                    AND m.code IS NOT NULL
+                  GROUP BY ps.person_id
+                )
+                UPDATE persons p
+                SET
+                  national_team_codes = it.codes,
+                  nationality = CASE WHEN p.nationality = 'Unknown' THEN it.latest_nation ELSE p.nationality END,
+                  updated_at = NOW()
+                FROM intl_teams it
+                WHERE p.id = it.person_id
+                  AND CARDINALITY(it.codes) > 0
+                """
+            )
+            stats["nationalities_tagged"] = cur.rowcount
+
+            # 3. Derive role from verified career runs, wickets, and stumpings
+            cur.execute(
+                """
+                WITH totals AS (
+                  SELECT
+                    person_id,
+                    COALESCE(SUM(runs), 0) AS r,
+                    COALESCE(SUM(wickets), 0) AS w,
+                    COALESCE(SUM(stumpings), 0) AS st
+                  FROM player_seasons
+                  GROUP BY person_id
+                )
+                UPDATE persons p
+                SET
+                  role = CASE
+                    WHEN t.st >= 1 THEN 'wicketkeeper'
+                    WHEN t.w >= 10 AND t.r < t.w * 15 THEN 'bowler'
+                    WHEN t.r >= 100 AND t.w < 5 THEN 'batter'
+                    ELSE 'all_rounder'
+                  END,
+                  updated_at = NOW()
+                FROM totals t
+                WHERE p.id = t.person_id
+                  AND p.slug LIKE '%-%-%'
+                """
+            )
+            stats["roles_derived"] = cur.rowcount
+
+            # 4. Derive is_all_format across Test + ODI + T20I
+            cur.execute(
+                """
+                WITH fmt AS (
+                  SELECT
+                    person_id,
+                    COUNT(*) FILTER (WHERE format = 'test') AS t_cnt,
+                    COUNT(*) FILTER (WHERE format = 'odi') AS o_cnt,
+                    COUNT(*) FILTER (WHERE format = 't20i') AS t20_cnt
+                  FROM player_seasons
+                  GROUP BY person_id
+                )
+                UPDATE persons p
+                SET is_all_format = TRUE, updated_at = NOW()
+                FROM fmt f
+                WHERE p.id = f.person_id
+                  AND f.t_cnt > 0 AND f.o_cnt > 0 AND f.t20_cnt > 0
+                  AND p.is_all_format = FALSE
+                """
+            )
+            stats["all_format_tagged"] = cur.rowcount
+            conn.commit()
+        return stats
+
+    def fetch_wikidata_enrichment_targets(self, limit: int = 200) -> dict[str, str]:
+        """Return {wikidata_qid: cricsheet_id} for indexable players missing birth_date or birth_city."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT w.external_id AS qid, c.external_id AS cricsheet_id
+                FROM mv_player_career_summary pcs
+                JOIN persons p ON p.id = pcs.person_id
+                JOIN person_external_ids w ON w.person_id = p.id AND w.source_id = 'wikidata'
+                JOIN person_external_ids c ON c.person_id = p.id AND c.source_id = 'cricsheet'
+                WHERE pcs.is_indexable = TRUE
+                  AND (p.birth_date IS NULL OR p.birth_city IS NULL)
+                ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.t20i_matches + pcs.franchise_t20_matches) DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            return {str(row[0]): str(row[1]) for row in cur.fetchall()}
+
+    def fetch_wikidata_cricinfo_targets(self, limit: int = 240) -> dict[str, str]:
+        """Return {cricinfo_id: cricsheet_id} for top indexable players missing birth_date or birth_city."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT ci.external_id AS cricinfo_id, c.external_id AS cricsheet_id
+                FROM mv_player_career_summary pcs
+                JOIN persons p ON p.id = pcs.person_id
+                JOIN person_external_ids ci ON ci.person_id = p.id AND ci.source_id = 'cricinfo_key'
+                JOIN person_external_ids c ON c.person_id = p.id AND c.source_id = 'cricsheet'
+                WHERE pcs.is_indexable = TRUE
+                  AND (p.birth_date IS NULL OR p.birth_city IS NULL)
+                ORDER BY (pcs.test_matches + pcs.odi_matches + pcs.t20i_matches + pcs.franchise_t20_matches) DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            return {str(row[0]): str(row[1]) for row in cur.fetchall()}
 
     def refresh_materialized_views(self) -> None:
         with self._connect() as conn, conn.cursor() as cur:

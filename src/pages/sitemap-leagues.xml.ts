@@ -27,6 +27,7 @@ export const GET: APIRoute = async ({ site }) => {
     '/feeder-rankings',
     '/compare',
     '/glossary',
+    '/coverage',
     '/methodology',
     '/data-sources',
     '/citations',

@@ -136,6 +136,25 @@ class TestCricketAdapters(unittest.TestCase):
         self.assertEqual(people[0].cricsheet_id, "f90790b3")
         self.assertEqual(people[0].origin_school_slug, "st-stithians-college")
 
+    def test_wikidata_cricinfo_p2697_parser(self) -> None:
+        from cricket_scrapers.adapters.wikidata_origins import parse_wikidata_cricinfo_bindings
+
+        bindings = [
+            {
+                "item": {"value": "http://www.wikidata.org/entity/Q21621685"},
+                "itemLabel": {"value": "Rashid Khan"},
+                "cid": {"value": "793463"},
+                "dob": {"value": "1998-09-20T00:00:00Z"},
+                "birthPlaceLabel": {"value": "Nangarhar Province"},
+                "countryLabel": {"value": "Afghanistan"},
+            }
+        ]
+        people = parse_wikidata_cricinfo_bindings(bindings, {"793463": "5f547c8b"})
+        self.assertEqual(len(people), 1)
+        self.assertEqual(people[0].cricsheet_id, "5f547c8b")
+        self.assertEqual(people[0].external_ids["wikidata"], "Q21621685")
+        self.assertEqual(people[0].birth_city, "Nangarhar Province")
+
     def test_associate_breakthrough_detector(self) -> None:
         aggs = [
             PlayerSeasonAggregate("a089f112", "Sandeep Lamichhane", "nepal", "Nepal", "national_team", "Nepal", "icc-associate-t20i-and-cwc-league-2", "2024", 2024, "t20i", matches=10),
