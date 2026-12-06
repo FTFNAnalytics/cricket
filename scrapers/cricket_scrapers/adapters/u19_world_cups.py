@@ -61,11 +61,18 @@ def extract_u19_squad_links_from_wikitext(wikitext: str) -> dict[str, list[tuple
         line = raw_line.strip()
         hm = _HEADING_RE.match(line)
         if hm:
-            heading = re.sub(r"\{\{[^}]+\}\}", "", hm.group(1)).strip()
-            heading = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", heading)
-            heading = re.sub(r"\[\[([^\]]+)\]\]", r"\1", heading).strip()
+            raw_h = hm.group(1)
+            # Extract nation from {{cr|Afghanistan|...}} or {{cr19|India|...}} templates before stripping templates
+            cr_match = re.search(r"\{\{\s*cr(?:19|u19|-rt)?\s*\|\s*([^|}\n]+)", raw_h, re.IGNORECASE)
+            if cr_match:
+                heading = cr_match.group(1).strip()
+            else:
+                heading = re.sub(r"<[^>]+>", "", raw_h)
+                heading = re.sub(r"\{\{[^}]+\}\}", "", heading).strip()
+                heading = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", heading)
+                heading = re.sub(r"\[\[([^\]]+)\]\]", r"\1", heading).strip()
             low = heading.lower()
-            if low in _IGNORE_SECTIONS or low.startswith("group "):
+            if not heading or low in _IGNORE_SECTIONS or low.startswith("group "):
                 current_nation = None
             else:
                 current_nation = heading
