@@ -44,7 +44,7 @@ U19_PAGES: tuple[U19PageSpec, ...] = (
     U19PageSpec(2025, "women", "2025 ICC Under-19 Women's T20 World Cup squads"),
 )
 
-_HEADING_RE = re.compile(r"^==+\s*([^=\n]+?)\s*==+\s*$")
+_HEADING_RE = re.compile(r"^={2,4}\s*(.+?)\s*={2,4}\s*$")
 _LINK_RE = re.compile(r"\[\[([^\]|#]+)(?:\|([^\]]+))?\]\]")
 _IGNORE_SECTIONS = {"references", "external links", "see also", "notes", "background", "group a", "group b", "group c", "group d", "squads", "contents"}
 _IGNORE_TITLE_PREFIXES = ("file:", "image:", "category:", "wikipedia:", "template:", "help:", "list of ")
