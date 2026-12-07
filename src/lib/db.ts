@@ -6,10 +6,18 @@ import {
 
 let instance: CricketRepository | null = null;
 
+export function createRepository(databaseUrl?: string): CricketRepository {
+  const url = (databaseUrl ?? process.env.DATABASE_URL ?? '').trim();
+  return url.length > 0 ? new PostgresCricketRepository(url) : new SeedCricketRepository();
+}
+
 export function getRepository(): CricketRepository {
   if (!instance) {
-    const dbUrl = process.env.DATABASE_URL;
-    instance = dbUrl ? new PostgresCricketRepository(dbUrl) : new SeedCricketRepository();
+    instance = createRepository();
   }
   return instance;
+}
+
+export function resetRepository(): void {
+  instance = null;
 }

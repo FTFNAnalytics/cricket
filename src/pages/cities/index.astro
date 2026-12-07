@@ -1,15 +1,32 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
 import { formatNumber } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
 import { getSiteUrl } from '../../lib/seo';
 
 const countryFilter = (Astro.url.searchParams.get('country') ?? '').trim();
-const hasFilters = Astro.url.searchParams.toString().length > 0;
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const page = parsePageParam(Astro.url.searchParams.get('page'));
+const hasFiltersOrPagination = countryFilter.length > 0 || q.length > 0 || page > 1;
 
 const repo = getRepository();
-const { cities, countries } = await repo.listCities({ country: countryFilter || undefined, limit: 150 });
+const { cities, countries } = await repo.listCities({
+  country: countryFilter || undefined,
+  q: q || undefined,
+  page,
+  pageSize: 50,
+});
+
+const pageParams = { country: countryFilter || undefined, q: q || undefined };
+const prevPage = getPrevPage(cities.page, cities.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl('/cities', pageParams, prevPage) : undefined;
+const nextPath =
+  cities.page < cities.totalPages
+    ? buildPaginatedUrl('/cities', pageParams, cities.page + 1)
+    : undefined;
 
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = {
@@ -21,9 +38,11 @@ const jsonLd = {
 ---
 <BaseLayout
   title="Birthplace Talent Factories — Cricket Cities Worldwide"
-  description="Explore global cricket birthplace cities from Mumbai, Sydney, London, Lahore, Melbourne, and Karachi to emerging Associate talent hubs."
+  description={`Explore ${formatNumber(cities.total)} verified global cricket birthplace cities from Mumbai, Sydney, London, Lahore, Melbourne, and Karachi to emerging Associate talent hubs.`}
   canonicalPath="/cities"
-  noindex={hasFilters}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={hasFiltersOrPagination}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -31,13 +50,13 @@ const jsonLd = {
   </nav>
 
   <section class="hero">
-    <div class="hero-eyebrow">Cricket Geography · Verified Wikidata &amp; Board Birthplaces</div>
+    <div class="hero-eyebrow">Cricket Geography · Verified Wikidata &amp; Wikimedia Birthplaces</div>
     <h1>Birthplace Talent Factories</h1>
     <p>
-      Which cities produce the most Test caps, multi-format internationals, women’s stars, and global Franchise T20 professionals? Explore over 1,500 verified cricket birthplaces linked directly to player profiles and local schools.
+      Which cities produce the most Test caps, multi-format internationals, women’s stars, and global Franchise T20 professionals? Explore {formatNumber(cities.total)} verified cricket birthplaces linked directly to player profiles and local schools.
     </p>
     <div class="badge-row">
-      <Badge variant="gold">{cities.length} Cities Shown</Badge>
+      <Badge variant="gold">{formatNumber(cities.total)} Verified Cities</Badge>
       <a class="badge badge-green" href="/schools">Schools &amp; Universities →</a>
       <a class="badge badge-slate" href="/feeder-rankings">Feeder Rankings →</a>
     </div>
@@ -45,19 +64,29 @@ const jsonLd = {
 
   <section class="card">
     <form class="search-form" action="/cities" method="get" style="max-width: 100%;">
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        value={q}
+        placeholder="Search city or country…"
+        aria-label="Search cities"
+      />
       <select name="country" aria-label="Filter cities by country">
         <option value="">All Countries ({countries.length})</option>
         {countries.map((c) => (
           <option value={c} selected={c.toLowerCase() === countryFilter.toLowerCase()}>{c}</option>
         ))}
       </select>
-      <button class="btn btn-primary" type="submit">Filter by Nation</button>
-      {countryFilter && <a class="btn btn-secondary" href="/cities">Clear</a>}
+      <button class="btn btn-primary" type="submit">Filter</button>
+      {hasFiltersOrPagination && <a class="btn btn-secondary" href="/cities">Clear</a>}
     </form>
   </section>
 
   <section class="card">
-    <h2 style="margin-top: 0;">Top Cricket Birthplace Cities{countryFilter ? ` in ${countryFilter}` : ''} ({cities.length})</h2>
+    <h2 style="margin-top: 0;">
+      Top Cricket Birthplace Cities{countryFilter ? ` in ${countryFilter}` : ''} ({formatNumber(cities.total)})
+    </h2>
     <div class="table-wrap">
       <table class="data-table responsive-table">
         <thead>
@@ -72,7 +101,7 @@ const jsonLd = {
           </tr>
         </thead>
         <tbody>
-          {cities.map((c) => (
+          {cities.items.map((c) => (
             <tr>
               <td data-label="City">
                 <a href={`/cities/${c.slug}`}><strong>{c.city}</strong></a>
@@ -95,5 +124,15 @@ const jsonLd = {
         </tbody>
       </table>
     </div>
+
+    <Pagination
+      basePath="/cities"
+      page={cities.page}
+      totalPages={cities.totalPages}
+      total={cities.total}
+      pageSize={cities.pageSize}
+      params={pageParams}
+      itemLabel="birthplace cities"
+    />
   </section>
 </BaseLayout>

@@ -1,11 +1,21 @@
 ---
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import Badge from '../../../components/Badge.astro';
+import Pagination from '../../../components/Pagination.astro';
 import { getRepository } from '../../../lib/db';
-import { formatCoverageLabel, formatFormatLabel, formatNumber, formatRoleLabel, formatTierBadge } from '../../../lib/format';
+import {
+  formatCoverageLabel,
+  formatFormatLabel,
+  formatNumber,
+  formatRoleLabel,
+  formatTierBadge,
+  getCoverageBadgeVariant,
+} from '../../../lib/format';
+import { buildPaginatedUrl, getPrevPage, paginateArray, parsePageParam } from '../../../lib/pagination';
 import { getSiteUrl } from '../../../lib/seo';
 
 const { slug, season } = Astro.params;
+const page = parsePageParam(Astro.url.searchParams.get('page'));
 const repo = getRepository();
 const scorecard = slug && season ? await repo.getCompetitionSeason(slug, season) : null;
 
@@ -14,6 +24,14 @@ if (!scorecard) {
 }
 
 const { competition } = scorecard;
+const playersPage = paginateArray(scorecard.allPlayers, page, 50);
+const basePath = `/competitions/${competition.slug}/${scorecard.seasonSlug}`;
+const prevPage = getPrevPage(playersPage.page, playersPage.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl(basePath, {}, prevPage) : undefined;
+const nextPath =
+  playersPage.page < playersPage.totalPages
+    ? buildPaginatedUrl(basePath, {}, playersPage.page + 1)
+    : undefined;
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = {
   '@context': 'https://schema.org',
@@ -25,7 +43,10 @@ const jsonLd = {
 <BaseLayout
   title={`${competition.name} ${scorecard.seasonLabel} — Season Scorecard & Leaders`}
   description={`Verified ${scorecard.seasonLabel} season scorecard for ${competition.name}: ${scorecard.matchesTracked} tracked matches, top run-scorers, top wicket-takers, and participating teams.`}
-  canonicalPath={`/competitions/${competition.slug}/${scorecard.seasonSlug}`}
+  canonicalPath={basePath}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={page > 1}
   ogImagePath={`/competitions/${competition.slug}/og.png`}
   jsonLd={jsonLd}
 >
@@ -43,7 +64,7 @@ const jsonLd = {
     </p>
     <div class="badge-row">
       <Badge variant="gold">{formatFormatLabel(competition.format)}</Badge>
-      <Badge variant={scorecard.coverageStatus === 'full_stats' ? 'green' : 'gold'}>
+      <Badge variant={getCoverageBadgeVariant(scorecard.coverageStatus)}>
         {formatCoverageLabel(scorecard.coverageStatus)}
       </Badge>
       <Badge variant="slate">{formatNumber(scorecard.matchesTracked)} Matches</Badge>
@@ -96,7 +117,7 @@ const jsonLd = {
               {scorecard.topBatters.slice(0, 15).map((p) => (
                 <tr>
                   <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                  <td data-label="Team"><a href={`/teams/${p.teamSlug}`}>{p.teamName}</a></td>
+                  <td data-label="Team"><a href={`/teams/${p.teamSlug}?comp=${encodeURIComponent(competition.slug)}&season=${encodeURIComponent(scorecard.seasonLabel)}`}>{p.teamName}</a></td>
                   <td class="num" data-label="Mat">{p.matches}</td>
                   <td class="num" data-label="Runs"><strong>{formatNumber(p.runs)}</strong></td>
                 </tr>
@@ -126,7 +147,7 @@ const jsonLd = {
               {scorecard.topBowlers.slice(0, 15).map((p) => (
                 <tr>
                   <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                  <td data-label="Team"><a href={`/teams/${p.teamSlug}`}>{p.teamName}</a></td>
+                  <td data-label="Team"><a href={`/teams/${p.teamSlug}?comp=${encodeURIComponent(competition.slug)}&season=${encodeURIComponent(scorecard.seasonLabel)}`}>{p.teamName}</a></td>
                   <td class="num" data-label="Mat">{p.matches}</td>
                   <td class="num" data-label="Wkts"><strong>{formatNumber(p.wickets)}</strong></td>
                 </tr>
@@ -154,7 +175,7 @@ const jsonLd = {
           <tbody>
             {scorecard.teams.map((t) => (
               <tr>
-                <td data-label="Team"><a href={`/teams/${t.teamSlug}?season=${encodeURIComponent(scorecard.seasonLabel)}`}><strong>{t.teamName}</strong></a></td>
+                <td data-label="Team"><a href={`/teams/${t.teamSlug}?comp=${encodeURIComponent(competition.slug)}&season=${encodeURIComponent(scorecard.seasonLabel)}`}><strong>{t.teamName}</strong></a></td>
                 <td class="num" data-label="Players Used">{t.playersCount}</td>
                 <td class="num" data-label="Aggregate Runs">{formatNumber(t.totalRuns)}</td>
                 <td class="num" data-label="Aggregate Wickets">{formatNumber(t.totalWickets)}</td>
@@ -185,10 +206,14 @@ const jsonLd = {
             </tr>
           </thead>
           <tbody>
-            {scorecard.allPlayers.slice(0, 120).map((p) => (
+            {playersPage.items.map((p) => (
               <tr>
                 <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                <td data-label="Team"><a href={`/teams/${p.teamSlug}`}>{p.teamName}</a></td>
+                <td data-label="Team">
+                  <a href={`/teams/${p.teamSlug}?comp=${encodeURIComponent(competition.slug)}&season=${encodeURIComponent(scorecard.seasonLabel)}`}>
+                    {p.teamName}
+                  </a>
+                </td>
                 <td data-label="Role">{formatRoleLabel(p.role)}</td>
                 <td class="num" data-label="Mat">{p.matches}</td>
                 <td class="num" data-label="Runs">{formatNumber(p.runs)}</td>
@@ -199,6 +224,14 @@ const jsonLd = {
           </tbody>
         </table>
       </div>
+      <Pagination
+        basePath={basePath}
+        page={playersPage.page}
+        totalPages={playersPage.totalPages}
+        total={playersPage.total}
+        pageSize={playersPage.pageSize}
+        itemLabel="verified player stints"
+      />
     )}
   </section>
 </BaseLayout>

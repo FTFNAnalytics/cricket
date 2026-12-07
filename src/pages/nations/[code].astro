@@ -1,27 +1,53 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
 import { buildNationJsonLd, getSiteUrl } from '../../lib/seo';
-import { formatFormatLabel, formatRoleLabel } from '../../lib/format';
+import { CANONICAL_FORMAT_ORDER, formatFormatLabel, formatNumber, formatRoleLabel } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
+import type { CricketFormat } from '../../lib/types';
 
 const { code } = Astro.params;
+const rawGender = (Astro.url.searchParams.get('gender') ?? 'all').trim();
+const rawFormat = (Astro.url.searchParams.get('format') ?? 'all').trim();
+const gender = (rawGender === 'men' || rawGender === 'women' ? rawGender : 'all') as 'all' | 'men' | 'women';
+const format = (CANONICAL_FORMAT_ORDER.includes(rawFormat as CricketFormat) ? rawFormat : 'all') as 'all' | CricketFormat;
+const page = parsePageParam(Astro.url.searchParams.get('page'));
+const hasFiltersOrPagination = gender !== 'all' || format !== 'all' || page > 1;
+
 const repo = getRepository();
-const data = code ? await repo.getNationByCode(code) : null;
+const data = code
+  ? await repo.getNationByCode(code, { gender, format, page, pageSize: 50 })
+  : null;
 
 if (!data) {
   return new Response('Nation not found', { status: 404 });
 }
 
 const { nation, players, competitions, teams } = data;
+const basePath = `/nations/${nation.code.toLowerCase()}`;
+const pageParams = { gender, format };
+const pageDefaults = { gender: 'all', format: 'all' };
+const prevPage = getPrevPage(players.page, players.totalPages);
+const prevPath =
+  prevPage !== undefined ? buildPaginatedUrl(basePath, pageParams, prevPage, 'page', pageDefaults) : undefined;
+const nextPath =
+  players.page < players.totalPages
+    ? buildPaginatedUrl(basePath, pageParams, players.page + 1, 'page', pageDefaults)
+    : undefined;
+
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildNationJsonLd(siteUrl, nation);
 ---
 <BaseLayout
   title={`${nation.name} (${nation.code}) — Cricket Talent Pathways`}
   description={nation.summary}
-  canonicalPath={`/nations/${nation.code.toLowerCase()}`}
-  ogImagePath={`/nations/${nation.code.toLowerCase()}/og.png`}
+  canonicalPath={basePath}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={hasFiltersOrPagination}
+  ogImagePath={`${basePath}/og.png`}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -34,7 +60,8 @@ const jsonLd = buildNationJsonLd(siteUrl, nation);
     <p>{nation.summary}</p>
     <div class="badge-row">
       {nation.testStatusYear && <Badge variant="crimson">Test Status Since {nation.testStatusYear}</Badge>}
-      <Badge variant="gold">{players.length} Tracked Players</Badge>
+      <Badge variant="gold">{formatNumber(nation.playerCount)} Tracked Players</Badge>
+      {nation.womenCount > 0 && <Badge variant="crimson">{formatNumber(nation.womenCount)} Women’s Players</Badge>}
       <Badge variant="green">{competitions.length} Domestic / Hosted Competitions</Badge>
       <a class="badge badge-slate" href={`/schools?country=${encodeURIComponent(nation.name)}`}>
         {nation.name} Schools &amp; Universities →
@@ -42,11 +69,11 @@ const jsonLd = buildNationJsonLd(siteUrl, nation);
       {nation.status === 'associate' && (
         <a class="badge badge-gold" href="/associates">Associate Breakthrough Hub →</a>
       )}
-      {players.some((p) => p.gender === 'women') && (
+      {nation.womenCount > 0 && (
         <a class="badge badge-crimson" href="/womens-cricket">Women’s Cricket Hub →</a>
       )}
-      {players.length >= 2 && (
-        <a class="badge badge-slate" href={`/compare?p1=${players[0].slug}&p2=${players[1].slug}`}>
+      {players.items.length >= 2 && (
+        <a class="badge badge-slate" href={`/compare?a=${players.items[0].slug}&b=${players.items[1].slug}`}>
           Compare Top 2 →
         </a>
       )}
@@ -54,39 +81,73 @@ const jsonLd = buildNationJsonLd(siteUrl, nation);
   </section>
 
   <section class="card">
-    <h2 style="margin-top: 0;">Tracked Internationals &amp; Franchise Exports ({players.length})</h2>
-    {players.length === 0 ? (
-      <p class="muted">Players from {nation.name} will appear here as Cricsheet Wave A/B ingestion expands.</p>
+    <div class="section-header">
+      <h2 style="margin: 0;">Tracked Internationals &amp; Franchise Exports ({formatNumber(players.total)})</h2>
+      <a href={`/leaderboards?nation=${encodeURIComponent(nation.code)}`}>View {nation.code} Leaderboards →</a>
+    </div>
+
+    <form class="search-form" action={basePath} method="get" style="max-width: 100%; margin-bottom: 1.1rem;">
+      <select name="gender" aria-label="Filter by gender">
+        <option value="all" selected={gender === 'all'}>Men’s &amp; Women’s</option>
+        <option value="men" selected={gender === 'men'}>Men’s Cricket</option>
+        <option value="women" selected={gender === 'women'}>Women’s Cricket</option>
+      </select>
+      <select name="format" aria-label="Filter by format">
+        <option value="all" selected={format === 'all'}>All 7 Formats</option>
+        {CANONICAL_FORMAT_ORDER.map((f) => (
+          <option value={f} selected={format === f}>{formatFormatLabel(f)}</option>
+        ))}
+      </select>
+      <button class="btn btn-primary" type="submit">Filter</button>
+      {hasFiltersOrPagination && <a class="btn btn-secondary" href={basePath}>Reset</a>}
+    </form>
+
+    {players.total === 0 ? (
+      <p class="muted">No tracked players match the selected filters for {nation.name}.</p>
     ) : (
-      <div class="table-wrap">
-        <table class="data-table responsive-table">
-          <thead>
-            <tr>
-              <th>Player</th>
-              <th>Role</th>
-              <th class="num">Test / ODI / T20I</th>
-              <th class="num">Franchise T20</th>
-              <th>Pathway Badges</th>
-            </tr>
-          </thead>
-          <tbody>
-            {players.map((p) => (
+      <>
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
               <tr>
-                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                <td data-label="Role">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</td>
-                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
-                <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
-                <td data-label="Pathway Badges">
-                  <div class="badge-row">
-                    {p.isAllFormat && <Badge variant="green">All-Format</Badge>}
-                    {p.isDualNational && <Badge variant="gold">Dual-National</Badge>}
-                  </div>
-                </td>
+                <th>Player</th>
+                <th>Role</th>
+                <th class="num">All Mat</th>
+                <th class="num">Test / ODI / T20I</th>
+                <th class="num">Franchise T20</th>
+                <th>Pathway Badges</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {players.items.map((p) => (
+                <tr>
+                  <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                  <td data-label="Role">{p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}</td>
+                  <td class="num" data-label="All Mat"><strong>{formatNumber(p.totalMatches)}</strong></td>
+                  <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                  <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                  <td data-label="Pathway Badges">
+                    <div class="badge-row">
+                      {p.isAllFormat && <Badge variant="green">All-Format</Badge>}
+                      {p.isDualNational && <Badge variant="gold">Dual-National</Badge>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pagination
+          basePath={basePath}
+          page={players.page}
+          totalPages={players.totalPages}
+          total={players.total}
+          pageSize={players.pageSize}
+          params={pageParams}
+          defaults={pageDefaults}
+          itemLabel={`${nation.name} players`}
+        />
+      </>
     )}
   </section>
 

@@ -9,10 +9,14 @@ Disallow: /api/
 Disallow: /search?
 Disallow: /compare?
 Disallow: /players?
+Disallow: /teams?
+Disallow: /clubs?
 Disallow: /schools?
 Disallow: /competitions?
 Disallow: /leaderboards?
 Disallow: /cities?
+Disallow: /globetrotters?
+Disallow: /multi-format?
 
 Sitemap: ${baseUrl}/sitemap-index.xml
 `;

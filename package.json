@@ -11,6 +11,7 @@
     "check": "astro check",
     "verify:ssr": "node ./scripts/verify-release.mjs",
     "verify:release": "npm run check && npm run build && node ./scripts/verify-release.mjs",
+    "test:web": "node --experimental-strip-types --import ./tests/web/register-ts.mjs --test tests/web/*.test.ts",
     "test:scrapers": "PYTHONPATH=scrapers python3 -m unittest discover -s scrapers/tests -v"
   },
   "dependencies": {

@@ -23,6 +23,8 @@ const yearMap = new Map<number, YearBucket>();
 for (const s of stints) {
   const yr = s.seasonStartYear;
   if (!yr || yr < 1870 || yr > 2035) continue;
+  const m = Math.max(s.matches, 0);
+  if (m === 0) continue;
   const bucket = yearMap.get(yr) ?? {
     year: yr,
     intlMatches: 0,
@@ -32,7 +34,6 @@ for (const s of stints) {
     runs: 0,
     wickets: 0,
   };
-  const m = Math.max(s.matches, 0);
   if (s.format === 'test' || s.format === 'odi' || s.format === 't20i') {
     bucket.intlMatches += m;
   } else if (s.format === 'franchise_t20') {
@@ -47,19 +48,18 @@ for (const s of stints) {
 }
 
 const timeline = Array.from(yearMap.values()).sort((a, b) => a.year - b.year);
+const hasAnyMatches = timeline.some((b) => b.totalMatches > 0);
 const maxMatches = Math.max(1, ...timeline.map((b) => b.totalMatches));
 
-// Format DNA horizontal split
-const domesticMatches = stints
-  .filter((s) => !['test', 'odi', 't20i', 'franchise_t20'].includes(s.format))
-  .reduce((acc, s) => acc + Math.max(s.matches, 0), 0);
-
+// All 7 explicit formats in Format DNA horizontal bar
 const splitSegments = [
   { label: 'Test', value: summary.testMatches, color: '#991B1B' },
   { label: 'ODI', value: summary.odiMatches, color: '#0F3D2E' },
   { label: 'T20I', value: summary.t20iMatches, color: '#1F6F54' },
+  { label: 'First-Class', value: summary.firstClassMatches, color: '#6B4226' },
+  { label: 'List A', value: summary.listAMatches, color: '#3B6E8C' },
   { label: 'Franchise T20', value: summary.franchiseT20Matches, color: '#C89B3C' },
-  { label: 'Domestic / Pathway', value: domesticMatches, color: '#5A6E66' },
+  { label: 'Domestic T20', value: summary.domesticT20Matches, color: '#5A6E66' },
 ].filter((seg) => seg.value > 0);
 
 const totalTrackedMatches = Math.max(
@@ -80,7 +80,7 @@ const barW = Math.max(8, Math.min(34, step * 0.7));
 const labelEvery = timeline.length > 16 ? 3 : timeline.length > 10 ? 2 : 1;
 ---
 
-{timeline.length > 0 && (
+{hasAnyMatches && (
   <section class="card" aria-label="Career trajectory and format split">
     <div class="section-header">
       <h2>Career Trajectory &amp; Multi-Format DNA</h2>
@@ -122,7 +122,6 @@ const labelEvery = timeline.length > 16 ? 3 : timeline.length > 10 ? 2 : 1;
         role="img"
         aria-label={`Season-by-season matches chart from ${timeline[0].year} to ${timeline[timeline.length - 1].year}`}
       >
-        {/* Horizontal gridlines */}
         {[0, 0.5, 1].map((frac) => {
           const y = padTop + chartH * (1 - frac);
           const tickVal = Math.round(maxMatches * frac);
@@ -136,7 +135,6 @@ const labelEvery = timeline.length > 16 ? 3 : timeline.length > 10 ? 2 : 1;
           );
         })}
 
-        {/* Stacked yearly bars */}
         {timeline.map((b, idx) => {
           const cx = padLeft + idx * step + step / 2;
           const x = cx - barW / 2;
@@ -167,7 +165,7 @@ const labelEvery = timeline.length > 16 ? 3 : timeline.length > 10 ? 2 : 1;
       <div class="dna-legend" style="margin-top: 0.5rem;">
         <span class="dna-legend-item"><span class="dna-dot" style="background: #991B1B;" /> International (Test/ODI/T20I)</span>
         <span class="dna-legend-item"><span class="dna-dot" style="background: #C89B3C;" /> Franchise T20</span>
-        <span class="dna-legend-item"><span class="dna-dot" style="background: #5A6E66;" /> Domestic / U19 / Pathway</span>
+        <span class="dna-legend-item"><span class="dna-dot" style="background: #5A6E66;" /> Domestic (FC / List A / Dom T20)</span>
       </div>
     </div>
   </section>

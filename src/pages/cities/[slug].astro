@@ -1,13 +1,16 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
 import { formatNumber, formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
 import { getSiteUrl } from '../../lib/seo';
 
 const { slug } = Astro.params;
+const page = parsePageParam(Astro.url.searchParams.get('page'));
 const repo = getRepository();
-const detail = slug ? await repo.getCityBySlug(slug) : null;
+const detail = slug ? await repo.getCityBySlug(slug, { page, pageSize: 50 }) : null;
 
 if (!detail) {
   return new Response('City not found', { status: 404 });
@@ -15,6 +18,13 @@ if (!detail) {
 
 const { entry, players, localSchoolsAndClubs } = detail;
 const siteUrl = getSiteUrl(Astro.site);
+const prevPage = getPrevPage(players.page, players.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl(`/cities/${entry.slug}`, {}, prevPage) : undefined;
+const nextPath =
+  players.page < players.totalPages
+    ? buildPaginatedUrl(`/cities/${entry.slug}`, {}, players.page + 1)
+    : undefined;
+
 const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'CollectionPage',
@@ -26,6 +36,9 @@ const jsonLd = {
   title={`${entry.city} Cricketers — Birthplace Talent Hub`}
   description={`Verified international, Test, and Franchise T20 cricketers born in ${entry.city}, ${entry.country}, linked with local cricket schools and clubs.`}
   canonicalPath={`/cities/${entry.slug}`}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={page > 1}
   ogImagePath={`/cities/${entry.slug}/og.png`}
   jsonLd={jsonLd}
 >
@@ -46,8 +59,8 @@ const jsonLd = {
       <a class="badge badge-slate" href={`/cities?country=${encodeURIComponent(entry.country)}`}>
         More {entry.country} Cities →
       </a>
-      {players.length >= 2 && (
-        <a class="badge badge-gold" href={`/compare?p1=${players[0].slug}&p2=${players[1].slug}`}>
+      {players.items.length >= 2 && (
+        <a class="badge badge-gold" href={`/compare?a=${players.items[0].slug}&b=${players.items[1].slug}`}>
           Compare Top 2 →
         </a>
       )}
@@ -71,7 +84,7 @@ const jsonLd = {
   )}
 
   <section class="card">
-    <h2 style="margin-top: 0;">Cricketers Born in {entry.city} ({players.length})</h2>
+    <h2 style="margin-top: 0;">Cricketers Born in {entry.city} ({formatNumber(players.total)})</h2>
     <div class="table-wrap">
       <table class="data-table responsive-table">
         <thead>
@@ -85,7 +98,7 @@ const jsonLd = {
           </tr>
         </thead>
         <tbody>
-          {players.map((p) => (
+          {players.items.map((p) => (
             <tr>
               <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
               <td data-label="Nation">{p.nationality}</td>
@@ -103,5 +116,13 @@ const jsonLd = {
         </tbody>
       </table>
     </div>
+    <Pagination
+      basePath={`/cities/${entry.slug}`}
+      page={players.page}
+      totalPages={players.totalPages}
+      total={players.total}
+      pageSize={players.pageSize}
+      itemLabel={`cricketers born in ${entry.city}`}
+    />
   </section>
 </BaseLayout>

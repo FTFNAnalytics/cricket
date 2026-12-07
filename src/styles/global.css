@@ -725,10 +725,244 @@ select {
   border: 1px solid #e6cf98;
 }
 
+.badge-info {
+  background: #e8f1fb;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
 .badge-slate {
   background: var(--slate-soft);
   color: var(--muted);
   border: 1px solid var(--border);
+}
+
+/* Format Filter Tabs (Profile Season Matrix) */
+.format-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+}
+
+.format-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--green-deep);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.format-tab:hover {
+  background: var(--green-soft);
+  border-color: var(--green);
+  text-decoration: none;
+}
+
+.format-tab[aria-selected='true'] {
+  background: var(--green);
+  color: #ffffff;
+  border-color: var(--green);
+}
+
+.format-tab-count {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
+/* Career Archive Panel (Strictly Separate from Ball-by-Ball Seasons) */
+.career-archive-card {
+  border-left: 4px solid var(--gold);
+  background: linear-gradient(180deg, #fffdf7 0%, #ffffff 100%);
+}
+
+.row-highlight {
+  background: var(--green-soft);
+}
+
+.summary-total-row td {
+  background: var(--surface-alt);
+  border-top: 2px solid var(--border);
+  border-bottom: none;
+}
+
+/* Advanced Ball-by-Ball Stats Disclosure & Micro-Chips */
+.adv-micro-chip {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+  white-space: nowrap;
+}
+
+.adv-stats-details {
+  margin-top: 0.35rem;
+}
+
+.adv-stats-details summary {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--green);
+  cursor: pointer;
+}
+
+.adv-stats-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+}
+
+.adv-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compare Typeahead Picker */
+.compare-picker-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.compare-picker-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.compare-picker-label {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--green-deep);
+}
+
+/* Shared Pagination Component */
+.pagination-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin: 1rem 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.pagination-summary {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.pagination-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pagination-pages {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.pagination-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.15rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--green);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.pagination-page:hover {
+  background: var(--green-soft);
+  text-decoration: none;
+}
+
+.pagination-page.is-current {
+  background: var(--green);
+  color: #ffffff;
+  border-color: var(--green);
+}
+
+.pagination-ellipsis {
+  padding: 0 0.25rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.pagination-btn {
+  padding: 0.45rem 0.85rem;
+  font-size: 0.875rem;
+}
+
+.pagination-btn.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Coverage Per-Season Details */
+.coverage-season-details summary {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--green);
+  cursor: pointer;
+}
+
+.coverage-season-list {
+  list-style: none;
+  padding: 0.5rem 0 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.coverage-season-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8125rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+@media (max-width: 760px) {
+  .compare-picker-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Breadcrumbs */

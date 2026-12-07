@@ -1,0 +1,52 @@
+---
+interface Props {
+  slotKey: 'a' | 'b';
+  label: string;
+  initialSlug: string;
+  initialName: string;
+  placeholder?: string;
+}
+
+const {
+  slotKey,
+  label,
+  initialSlug,
+  initialName,
+  placeholder = 'Type any cricketer name…',
+} = Astro.props;
+
+const inputId = `compare-input-${slotKey}`;
+const listboxId = `compare-listbox-${slotKey}`;
+const queryFieldName = slotKey === 'a' ? 'qa' : 'qb';
+---
+
+<div class="compare-picker-slot" data-compare-picker={slotKey}>
+  <label for={inputId} class="compare-picker-label">{label}</label>
+  <input
+    id={inputId}
+    class="search-input"
+    type="search"
+    name={queryFieldName}
+    value={initialName}
+    placeholder={placeholder}
+    role="combobox"
+    aria-autocomplete="list"
+    aria-expanded="false"
+    aria-controls={listboxId}
+    autocomplete="off"
+    data-compare-input={slotKey}
+  />
+  <input
+    type="hidden"
+    name={slotKey}
+    value={initialSlug}
+    data-compare-slug={slotKey}
+  />
+  <div
+    id={listboxId}
+    class="typeahead-dropdown"
+    role="listbox"
+    hidden
+    data-compare-list={slotKey}
+  ></div>
+</div>

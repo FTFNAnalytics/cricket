@@ -1,0 +1,109 @@
+---
+import { formatNumber } from '../lib/format';
+import {
+  buildPaginatedUrl,
+  computePageWindow,
+  computeShowingRange,
+  getPrevPage,
+} from '../lib/pagination';
+
+interface Props {
+  basePath: string;
+  page: number;
+  totalPages: number;
+  total: number;
+  pageSize: number;
+  params?: Record<string, string | number | undefined | null>;
+  defaults?: Record<string, string>;
+  pageParamName?: string;
+  itemLabel?: string;
+  ariaLabel?: string;
+}
+
+const {
+  basePath,
+  page,
+  totalPages,
+  total,
+  pageSize,
+  params = {},
+  defaults = {},
+  pageParamName = 'page',
+  itemLabel = 'records',
+  ariaLabel = 'Pagination',
+} = Astro.props;
+
+const { from, to } = computeShowingRange(page, pageSize, total);
+const windowTokens = computePageWindow(page, totalPages, 2);
+const prevPage = getPrevPage(page, totalPages);
+const prevHref =
+  prevPage !== undefined
+    ? buildPaginatedUrl(basePath, params, prevPage, pageParamName, defaults)
+    : undefined;
+const nextHref =
+  page < totalPages
+    ? buildPaginatedUrl(basePath, params, page + 1, pageParamName, defaults)
+    : undefined;
+---
+
+<div class="pagination-wrap">
+  <p class="pagination-summary">
+    {total === 0 ? (
+      <>Showing <strong>0</strong> of <strong>0</strong> {itemLabel}</>
+    ) : from === 0 ? (
+      <>
+        Showing <strong>0</strong> of <strong class="tabular">{formatNumber(total)}</strong> {itemLabel}
+        {' '}(Page <span class="tabular">{formatNumber(page)}</span> exceeds <span class="tabular">{formatNumber(totalPages)}</span>)
+      </>
+    ) : (
+      <>
+        Showing <strong class="tabular">{formatNumber(from)}–{formatNumber(to)}</strong> of{' '}
+        <strong class="tabular">{formatNumber(total)}</strong> {itemLabel}
+        {totalPages > 1 && (
+          <> (Page <span class="tabular">{formatNumber(page)}</span> of <span class="tabular">{formatNumber(totalPages)}</span>)</>
+        )}
+      </>
+    )}
+  </p>
+
+  {totalPages > 1 && (
+    <nav class="pagination-nav" aria-label={ariaLabel}>
+      {prevHref ? (
+        <a class="btn btn-secondary pagination-btn" rel="prev" href={prevHref}>
+          ← Previous
+        </a>
+      ) : (
+        <span class="btn btn-secondary pagination-btn is-disabled" aria-disabled="true">
+          ← Previous
+        </span>
+      )}
+
+      <div class="pagination-pages">
+        {windowTokens.map((tok) =>
+          tok === 'ellipsis' ? (
+            <span class="pagination-ellipsis" aria-hidden="true">…</span>
+          ) : tok === page ? (
+            <span class="pagination-page is-current" aria-current="page">{formatNumber(tok)}</span>
+          ) : (
+            <a
+              class="pagination-page"
+              href={buildPaginatedUrl(basePath, params, tok, pageParamName, defaults)}
+            >
+              {formatNumber(tok)}
+            </a>
+          ),
+        )}
+      </div>
+
+      {nextHref ? (
+        <a class="btn btn-secondary pagination-btn" rel="next" href={nextHref}>
+          Next →
+        </a>
+      ) : (
+        <span class="btn btn-secondary pagination-btn is-disabled" aria-disabled="true">
+          Next →
+        </span>
+      )}
+    </nav>
+  )}
+</div>

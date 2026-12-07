@@ -1,12 +1,37 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Badge from '../components/Badge.astro';
+import Pagination from '../components/Pagination.astro';
 import { getRepository } from '../lib/db';
 import { buildDatasetJsonLd, getSiteUrl } from '../lib/seo';
 import { formatNumber, formatRoleLabel } from '../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../lib/pagination';
+
+const rawGender = (Astro.url.searchParams.get('gender') ?? 'all').trim();
+const gender = (rawGender === 'men' || rawGender === 'women' ? rawGender : 'all') as 'all' | 'men' | 'women';
+const page = parsePageParam(Astro.url.searchParams.get('page'));
+const dnPage = parsePageParam(Astro.url.searchParams.get('dnPage'));
+const hasFiltersOrPagination = gender !== 'all' || page > 1 || dnPage > 1;
 
 const repo = getRepository();
-const { allFormat, dualNationals } = await repo.getMultiFormatAndDualNationals();
+const { allFormat, dualNationals } = await repo.getMultiFormatAndDualNationals({
+  gender,
+  page,
+  dnPage,
+  pageSize: 50,
+});
+
+const afParams = { gender, dnPage: dnPage > 1 ? dnPage : undefined };
+const dnParams = { gender, page: page > 1 ? page : undefined };
+const defaults = { gender: 'all' };
+const prevPage = getPrevPage(allFormat.page, allFormat.totalPages);
+const prevPath =
+  prevPage !== undefined ? buildPaginatedUrl('/multi-format', afParams, prevPage, 'page', defaults) : undefined;
+const nextPath =
+  allFormat.page < allFormat.totalPages
+    ? buildPaginatedUrl('/multi-format', afParams, allFormat.page + 1, 'page', defaults)
+    : undefined;
+
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildDatasetJsonLd(
   siteUrl,
@@ -19,16 +44,33 @@ const jsonLd = buildDatasetJsonLd(
   title="Multi-Format Internationals & Dual-National Cricketers"
   description="Explore men’s and women’s all-format internationals (Test + ODI + T20I) and dual-national cricketers such as Eoin Morgan, Tim David, and Roelof van der Merwe."
   canonicalPath="/multi-format"
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={hasFiltersOrPagination}
   jsonLd={jsonLd}
 >
   <section class="hero">
     <div class="hero-eyebrow">Format Adaptability &amp; International Eligibility</div>
     <h1>Multi-Format &amp; Dual-Nationals Hub</h1>
     <p>In an era splitting red-ball purists from franchise T20 specialists, we track the rare athletes who conquered all three international formats — alongside dual-nationals who crossed national boards.</p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatNumber(allFormat.total)} All-Format Internationals</Badge>
+      <Badge variant="green">{formatNumber(dualNationals.total)} Dual-National Internationals</Badge>
+    </div>
   </section>
 
   <section class="card">
-    <h2 style="margin-top: 0;">All-Format Internationals — Test + ODI + T20I ({allFormat.length})</h2>
+    <form class="search-form" action="/multi-format" method="get" style="max-width: 100%; margin-bottom: 1.1rem;">
+      <select name="gender" aria-label="Filter by gender">
+        <option value="all" selected={gender === 'all'}>Men’s &amp; Women’s</option>
+        <option value="men" selected={gender === 'men'}>Men’s Cricket</option>
+        <option value="women" selected={gender === 'women'}>Women’s Cricket</option>
+      </select>
+      <button class="btn btn-primary" type="submit">Filter</button>
+      {hasFiltersOrPagination && <a class="btn btn-secondary" href="/multi-format">Reset</a>}
+    </form>
+
+    <h2 style="margin-top: 0;">All-Format Internationals — Test + ODI + T20I ({formatNumber(allFormat.total)})</h2>
     <div class="table-wrap">
       <table class="data-table responsive-table">
         <thead>
@@ -43,7 +85,7 @@ const jsonLd = buildDatasetJsonLd(
           </tr>
         </thead>
         <tbody>
-          {allFormat.map((p) => (
+          {allFormat.items.map((p) => (
             <tr>
               <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
               <td data-label="Nation">{p.nationality}</td>
@@ -57,10 +99,22 @@ const jsonLd = buildDatasetJsonLd(
         </tbody>
       </table>
     </div>
+    <Pagination
+      basePath="/multi-format"
+      page={allFormat.page}
+      totalPages={allFormat.totalPages}
+      total={allFormat.total}
+      pageSize={allFormat.pageSize}
+      params={afParams}
+      defaults={defaults}
+      pageParamName="page"
+      itemLabel="all-format internationals"
+      ariaLabel="All-format pagination"
+    />
   </section>
 
-  <section class="card">
-    <h2 style="margin-top: 0;">Dual-National Internationals ({dualNationals.length})</h2>
+  <section class="card" id="dual-nationals">
+    <h2 style="margin-top: 0;">Dual-National Internationals ({formatNumber(dualNationals.total)})</h2>
     <p class="muted">Players who earned official senior international caps for two different national boards.</p>
     <div class="table-wrap">
       <table class="data-table responsive-table">
@@ -74,7 +128,7 @@ const jsonLd = buildDatasetJsonLd(
           </tr>
         </thead>
         <tbody>
-          {dualNationals.map((p) => (
+          {dualNationals.items.map((p) => (
             <tr>
               <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
               <td data-label="National Boards">
@@ -90,5 +144,17 @@ const jsonLd = buildDatasetJsonLd(
         </tbody>
       </table>
     </div>
+    <Pagination
+      basePath="/multi-format"
+      page={dualNationals.page}
+      totalPages={dualNationals.totalPages}
+      total={dualNationals.total}
+      pageSize={dualNationals.pageSize}
+      params={dnParams}
+      defaults={defaults}
+      pageParamName="dnPage"
+      itemLabel="dual-national internationals"
+      ariaLabel="Dual-nationals pagination"
+    />
   </section>
 </BaseLayout>

@@ -176,7 +176,9 @@ def _extract_season_year(season_label: str, dates: list[str]) -> int:
     if len(digits) == 4:
         return int(digits)
     if dates:
-        return int(str(dates[0])[:4])
+        d_digits = "".join(ch for ch in str(dates[0])[:4] if ch.isdigit())
+        if len(d_digits) == 4:
+            return int(d_digits)
     return 2024
 
 

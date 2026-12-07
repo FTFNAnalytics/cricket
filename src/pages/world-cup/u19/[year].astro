@@ -1,39 +1,65 @@
 ---
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import Badge from '../../../components/Badge.astro';
+import Pagination from '../../../components/Pagination.astro';
 import { getRepository } from '../../../lib/db';
-import { summarizePlayer } from '../../../lib/repository';
 import { buildBreadcrumbJsonLd, buildDatasetJsonLd, getSiteUrl } from '../../../lib/seo';
 import { formatNumber, formatRoleLabel } from '../../../lib/format';
+import { buildPaginatedUrl, getPrevPage, paginateArray, parsePageParam } from '../../../lib/pagination';
+import { parseU19YearParam } from '../../../lib/repository';
+import type { Gender } from '../../../lib/types';
 
-const yearNum = Number(Astro.params.year);
+const yearNum = parseU19YearParam(Astro.params.year);
+const rawGender = (Astro.url.searchParams.get('gender') ?? '').trim().toLowerCase();
+const requestedGender: Gender | undefined =
+  rawGender === 'men' || rawGender === 'women' ? rawGender : undefined;
+const page = parsePageParam(Astro.url.searchParams.get('page'));
+
 const repo = getRepository();
-const cohort = Number.isInteger(yearNum) ? await repo.getU19Cohort(yearNum) : null;
+const cohort = yearNum !== null ? await repo.getU19Cohort(yearNum, requestedGender) : null;
 
 if (!cohort) {
   return new Response('U19 World Cup cohort not found', { status: 404 });
 }
 
+const playersPage = paginateArray(cohort.players, page, 50);
+const isWomens = cohort.gender === 'women';
+const headingTitle = isWomens
+  ? `${cohort.year} ICC Women’s U19 T20 World Cup Cohort`
+  : `${cohort.year} ICC U19 World Cup Cohort`;
+
 const siteUrl = getSiteUrl(Astro.site);
+const canonicalPath = `/world-cup/u19/${cohort.year}`;
+const pageParams = requestedGender ? { gender: requestedGender } : {};
+const prevPage = getPrevPage(playersPage.page, playersPage.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl(canonicalPath, pageParams, prevPage) : undefined;
+const nextPath =
+  playersPage.page < playersPage.totalPages
+    ? buildPaginatedUrl(canonicalPath, pageParams, playersPage.page + 1)
+    : undefined;
+
 const jsonLd = [
   buildDatasetJsonLd(
     siteUrl,
-    `${cohort.year} ICC U19 World Cup Cohort Conversion`,
-    `Senior international and franchise conversion tracker for the ${cohort.year} ICC U19 World Cup held in ${cohort.hostCountry}.`,
-    `/world-cup/u19/${cohort.year}`,
+    `${headingTitle} Conversion`,
+    `Senior international and franchise conversion tracker for the ${headingTitle} held in ${cohort.hostCountry}.`,
+    canonicalPath,
   ),
   buildBreadcrumbJsonLd(siteUrl, [
     { name: 'Home', path: '/' },
     { name: 'U19 World Cup Cohorts', path: '/world-cup/u19' },
-    { name: `${cohort.year} Cohort`, path: `/world-cup/u19/${cohort.year}` },
+    { name: `${cohort.year} Cohort`, path: canonicalPath },
   ]),
 ];
 ---
 <BaseLayout
-  title={`${cohort.year} ICC U19 World Cup Cohort — Senior Conversion Tracker`}
-  description={`Track senior Test, ODI, T20I, and IPL/franchise conversions from the ${cohort.year} ICC U19 World Cup (${cohort.hostCountry}).`}
-  canonicalPath={`/world-cup/u19/${cohort.year}`}
-  ogImagePath={`/world-cup/u19/${cohort.year}/og.png`}
+  title={`${headingTitle} — Senior Conversion Tracker`}
+  description={`Track senior Test, ODI, T20I, and IPL/WPL franchise conversions from the ${headingTitle} (${cohort.hostCountry}).`}
+  canonicalPath={canonicalPath}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={page > 1}
+  ogImagePath={`/world-cup/u19/${cohort.year}/og.png${requestedGender ? `?gender=${requestedGender}` : ''}`}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -41,18 +67,23 @@ const jsonLd = [
   </nav>
 
   <section class="hero">
-    <div class="hero-eyebrow">Host: {cohort.hostCountry} · Champion: {cohort.winner}</div>
-    <h1>{cohort.year} ICC U19 World Cup Cohort</h1>
-    <p>Measuring how the standout teenagers of the {cohort.year} U19 World Cup progressed into Test caps, World Cup squads, and global T20 franchises.</p>
+    <div class="hero-eyebrow">
+      {isWomens ? 'Women’s U19 T20 World Cup' : 'Men’s U19 World Cup'} · Host: {cohort.hostCountry} · Champion: {cohort.winner}
+    </div>
+    <h1>{headingTitle}</h1>
+    <p>
+      Measuring how the standout teenagers of the {cohort.year} {isWomens ? 'Women’s ' : ''}U19 World Cup progressed into senior international caps, World Cup squads, and global T20 franchises.
+    </p>
     <div class="badge-row">
-      <Badge variant="gold">{cohort.players.length} Tracked Graduates</Badge>
-      <Badge variant="crimson">{cohort.testDebuts} Test Caps</Badge>
-      <Badge variant="green">{cohort.iplWplGraduates} IPL/WPL Stars</Badge>
+      <Badge variant="gold">{formatNumber(cohort.totalPlayers)} Tracked Graduates</Badge>
+      <Badge variant="green">{formatNumber(cohort.internationalDebuts)} Senior Internationals</Badge>
+      <Badge variant="crimson">{formatNumber(cohort.testDebuts)} Test Caps</Badge>
+      <Badge variant="green">{formatNumber(cohort.iplWplGraduates)} IPL/WPL Stars</Badge>
     </div>
   </section>
 
   <section class="card">
-    <h2 style="margin-top: 0;">Cohort Career Outcomes</h2>
+    <h2 style="margin-top: 0;">Cohort Career Outcomes ({formatNumber(cohort.totalPlayers)})</h2>
     <div class="table-wrap">
       <table class="data-table responsive-table">
         <thead>
@@ -64,25 +95,37 @@ const jsonLd = [
             <th class="num">ODI</th>
             <th class="num">T20I</th>
             <th class="num">Franchise T20</th>
+            <th class="num">All-Format Runs / Wkts</th>
           </tr>
         </thead>
         <tbody>
-          {cohort.players.map((p) => {
-            const s = summarizePlayer(p);
-            return (
-              <tr>
-                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                <td data-label="Senior Nation">{p.nationality}</td>
-                <td data-label="Role">{formatRoleLabel(p.role)}</td>
-                <td class="num" data-label="Test">{formatNumber(s.testMatches)}</td>
-                <td class="num" data-label="ODI">{formatNumber(s.odiMatches)}</td>
-                <td class="num" data-label="T20I">{formatNumber(s.t20iMatches)}</td>
-                <td class="num" data-label="Franchise T20">{formatNumber(s.franchiseT20Matches)} ({s.distinctT20Leagues} Lgs)</td>
-              </tr>
-            );
-          })}
+          {playersPage.items.map((s) => (
+            <tr>
+              <td data-label="Player"><a href={`/players/${s.slug}`}><strong>{s.fullName}</strong></a></td>
+              <td data-label="Senior Nation">{s.nationality}</td>
+              <td data-label="Role">{formatRoleLabel(s.role)}</td>
+              <td class="num" data-label="Test">{formatNumber(s.testMatches)}</td>
+              <td class="num" data-label="ODI">{formatNumber(s.odiMatches)}</td>
+              <td class="num" data-label="T20I">{formatNumber(s.t20iMatches)}</td>
+              <td class="num" data-label="Franchise T20">
+                {formatNumber(s.franchiseT20Matches)} ({s.distinctT20Leagues} Lgs)
+              </td>
+              <td class="num" data-label="Runs / Wkts">
+                {formatNumber(s.totalRuns)} / {formatNumber(s.totalWickets)}
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
+    <Pagination
+      basePath={canonicalPath}
+      page={playersPage.page}
+      totalPages={playersPage.totalPages}
+      total={playersPage.total}
+      pageSize={playersPage.pageSize}
+      params={pageParams}
+      itemLabel="U19 graduates"
+    />
   </section>
 </BaseLayout>

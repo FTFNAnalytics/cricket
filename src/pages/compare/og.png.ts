@@ -4,8 +4,14 @@ import { renderCompareOgPng } from '../../lib/og';
 import { getSiteUrl } from '../../lib/seo';
 
 export const GET: APIRoute = async ({ url, site }) => {
-  const p1 = url.searchParams.get('p1') || 'virat-kohli';
-  const p2 = url.searchParams.get('p2') || 'rashid-khan';
+  const p1 =
+    (url.searchParams.get('a') ?? '').trim() ||
+    (url.searchParams.get('p1') ?? '').trim() ||
+    'virat-kohli';
+  const p2 =
+    (url.searchParams.get('b') ?? '').trim() ||
+    (url.searchParams.get('p2') ?? '').trim() ||
+    'rashid-khan';
   const repo = getRepository();
   const [left, right] = await Promise.all([
     repo.getPlayerBySlug(p1),

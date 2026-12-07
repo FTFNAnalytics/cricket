@@ -1,15 +1,25 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
 import { slugifySegment } from '../../lib/archetypes';
 import { buildCompetitionJsonLd, getSiteUrl } from '../../lib/seo';
-import { formatCoverageLabel, formatFormatLabel, formatNumber, formatRoleLabel, formatTierBadge } from '../../lib/format';
+import {
+  formatCoverageLabel,
+  formatFormatLabel,
+  formatNumber,
+  formatRoleLabel,
+  formatTierBadge,
+  getCoverageBadgeVariant,
+} from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
 
 const { slug } = Astro.params;
+const page = parsePageParam(Astro.url.searchParams.get('page'));
 const repo = getRepository();
 const [data, allPathways] = await Promise.all([
-  slug ? repo.getCompetitionBySlug(slug) : null,
+  slug ? repo.getCompetitionBySlug(slug, { page, pageSize: 50 }) : null,
   repo.listPathways(),
 ]);
 
@@ -21,14 +31,23 @@ const { competition, alumni } = data;
 const relatedPathways = allPathways.filter(
   (pw) => pw.fromSlug === competition.slug || pw.toSlug === competition.slug,
 );
+const basePath = `/competitions/${competition.slug}`;
+const prevPage = getPrevPage(alumni.page, alumni.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl(basePath, {}, prevPage) : undefined;
+const nextPath =
+  alumni.page < alumni.totalPages ? buildPaginatedUrl(basePath, {}, alumni.page + 1) : undefined;
+
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
 ---
 <BaseLayout
   title={`${competition.name} — Seasons, Coverage & Alumni`}
   description={competition.description}
-  canonicalPath={`/competitions/${competition.slug}`}
-  ogImagePath={`/competitions/${competition.slug}/og.png`}
+  canonicalPath={basePath}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={page > 1}
+  ogImagePath={`${basePath}/og.png`}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -46,7 +65,7 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
       ) : (
         <Badge variant="green">Men’s Competition</Badge>
       )}
-      <Badge variant="slate">{alumni.length} Tracked Alumni in Archive</Badge>
+      <Badge variant="slate">{formatNumber(alumni.total)} Tracked Alumni in Archive</Badge>
       <a class="badge badge-slate" href="/coverage">Coverage Ledger →</a>
       <a class="badge badge-gold" href="/honors">Honors &amp; Champions →</a>
     </div>
@@ -61,7 +80,7 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
       <div class="badge-row">
         {relatedPathways.map((pw) => (
           <a class="badge badge-green" href={`/pathways/${pw.slug}`}>
-            {pw.fromName} → {pw.toName} ({pw.graduates.length} graduates)
+            {pw.fromName} → {pw.toName} ({formatNumber(pw.totalGraduates)} graduates)
           </a>
         ))}
       </div>
@@ -69,7 +88,7 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
   )}
 
   <section class="card">
-    <h2 style="margin-top: 0;">Season Coverage Ledger &amp; Scorecards</h2>
+    <h2 style="margin-top: 0;">Season Coverage Ledger &amp; Scorecards ({competition.seasons.length})</h2>
     <div class="table-wrap">
       <table class="data-table responsive-table">
         <thead>
@@ -90,7 +109,7 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
                 </a>
               </td>
               <td data-label="Coverage Status">
-                <Badge variant={s.coverageStatus === 'full_stats' ? 'green' : 'gold'}>
+                <Badge variant={getCoverageBadgeVariant(s.coverageStatus)}>
                   {formatCoverageLabel(s.coverageStatus)}
                 </Badge>
               </td>
@@ -105,34 +124,46 @@ const jsonLd = buildCompetitionJsonLd(siteUrl, competition);
   </section>
 
   <section class="card">
-    <h2 style="margin-top: 0;">Tracked Players &amp; Pathway Alumni ({alumni.length})</h2>
-    {alumni.length === 0 ? (
-      <p class="muted">No individual player stints linked in this pilot slice yet.</p>
+    <h2 style="margin-top: 0;">Tracked Players &amp; Pathway Alumni ({formatNumber(alumni.total)})</h2>
+    {alumni.total === 0 ? (
+      <p class="muted">No individual player stints linked for this competition yet.</p>
     ) : (
-      <div class="table-wrap">
-        <table class="data-table responsive-table">
-          <thead>
-            <tr>
-              <th>Player</th>
-              <th>Nation</th>
-              <th>Role</th>
-              <th class="num">Test / ODI / T20I</th>
-              <th class="num">Franchise T20</th>
-            </tr>
-          </thead>
-          <tbody>
-            {alumni.map((p) => (
+      <>
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
               <tr>
-                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                <td data-label="Nation">{p.nationality}</td>
-                <td data-label="Role">{formatRoleLabel(p.role)}</td>
-                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
-                <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                <th>Player</th>
+                <th>Nation</th>
+                <th>Role</th>
+                <th class="num">All Mat</th>
+                <th class="num">Test / ODI / T20I</th>
+                <th class="num">Franchise T20</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {alumni.items.map((p) => (
+                <tr>
+                  <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                  <td data-label="Nation">{p.nationality}</td>
+                  <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                  <td class="num" data-label="All Mat"><strong>{formatNumber(p.totalMatches)}</strong></td>
+                  <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                  <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pagination
+          basePath={basePath}
+          page={alumni.page}
+          totalPages={alumni.totalPages}
+          total={alumni.total}
+          pageSize={alumni.pageSize}
+          itemLabel="competition alumni"
+        />
+      </>
     )}
   </section>
 </BaseLayout>

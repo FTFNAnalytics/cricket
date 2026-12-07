@@ -4,6 +4,8 @@ import Badge from '../../components/Badge.astro';
 import { getRepository } from '../../lib/db';
 import { buildDatasetJsonLd, getSiteUrl } from '../../lib/seo';
 
+import { formatNumber } from '../../lib/format';
+
 const repo = getRepository();
 const pathways = await repo.listPathways();
 const siteUrl = getSiteUrl(Astro.site);
@@ -30,7 +32,7 @@ const jsonLd = buildDatasetJsonLd(
   <section class="grid-2">
     {pathways.map((pw) => (
       <article class="card" style="margin-bottom: 0;">
-        <Badge variant="gold">{pw.graduates.length} Verified Graduates · Avg {pw.avgYearsToStepUp} yrs</Badge>
+        <Badge variant="gold">{formatNumber(pw.totalGraduates)} Verified Graduates · Avg {pw.avgYearsToStepUp} yrs</Badge>
         <h2 style="margin: 0.6rem 0 0.4rem;">
           <a href={`/pathways/${pw.slug}`}>{pw.headline}</a>
         </h2>

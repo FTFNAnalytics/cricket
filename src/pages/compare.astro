@@ -2,32 +2,97 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Badge from '../components/Badge.astro';
 import ComparisonBars from '../components/ComparisonBars.astro';
+import PlayerTypeaheadPicker from '../components/PlayerTypeaheadPicker.astro';
 import { getRepository } from '../lib/db';
 import { computeComparisonInsights } from '../lib/archetypes';
-import { formatNumber, formatRoleLabel } from '../lib/format';
+import {
+  CANONICAL_ARCHIVE_FORMAT_ORDER,
+  formatDecimal,
+  formatFormatLabel,
+  formatNumber,
+  formatRoleLabel,
+} from '../lib/format';
+import type { ArchiveFormat, PlayerCareerArchiveRow } from '../lib/types';
 
 const repo = getRepository();
-const allPlayers = (await repo.listPlayers(200, 0)).filter((p) => p.isIndexable);
 
-const p1Slug = Astro.url.searchParams.get('p1') || 'virat-kohli';
-const p2Slug = Astro.url.searchParams.get('p2') || 'rashid-khan';
-const hasCustomQuery = Astro.url.searchParams.has('p1') || Astro.url.searchParams.has('p2');
+const rawA = (Astro.url.searchParams.get('a') ?? Astro.url.searchParams.get('p1') ?? '').trim();
+const rawB = (Astro.url.searchParams.get('b') ?? Astro.url.searchParams.get('p2') ?? '').trim();
+const qA = (Astro.url.searchParams.get('qa') ?? '').trim();
+const qB = (Astro.url.searchParams.get('qb') ?? '').trim();
+
+const hasCustomQuery = ['a', 'b', 'p1', 'p2', 'qa', 'qb'].some((k) =>
+  Astro.url.searchParams.has(k),
+);
+
+async function resolveSlug(explicitSlug: string, fallbackQuery: string, defaultSlug: string): Promise<string> {
+  if (explicitSlug) return explicitSlug;
+  if (fallbackQuery.length >= 2) {
+    const hits = await repo.typeaheadSearch(fallbackQuery, { type: 'player', limit: 1 });
+    if (hits[0]?.slug) return hits[0].slug;
+  }
+  return defaultSlug;
+}
+
+const [p1Slug, p2Slug] = await Promise.all([
+  resolveSlug(rawA, qA, 'virat-kohli'),
+  resolveSlug(rawB, qB, 'rashid-khan'),
+]);
 
 const [left, right] = await Promise.all([
   repo.getPlayerBySlug(p1Slug),
   repo.getPlayerBySlug(p2Slug),
 ]);
 
+const missingPlayers: string[] = [];
+if (!left) missingPlayers.push(p1Slug);
+if (!right) missingPlayers.push(p2Slug);
+
 const insights = left && right ? computeComparisonInsights(left.player, right.player) : null;
-const ogPath = left && right ? `/compare/og.png?p1=${left.player.slug}&p2=${right.player.slug}` : undefined;
+const ogPath =
+  left && right
+    ? `/compare/og.png?a=${encodeURIComponent(left.player.slug)}&b=${encodeURIComponent(right.player.slug)}`
+    : undefined;
 const pageTitle =
   left && right
     ? `${left.player.fullName} vs ${right.player.fullName} — Multi-Format Comparison`
     : 'Compare Cricketers — Multi-Format Pathway Side-by-Side';
+
+const hasArchiveCompare =
+  Boolean(left && left.careerArchive.length > 0) || Boolean(right && right.careerArchive.length > 0);
+const archiveFormats: ArchiveFormat[] = hasArchiveCompare
+  ? CANONICAL_ARCHIVE_FORMAT_ORDER.filter(
+      (f) =>
+        left?.careerArchive.some((r) => r.format === f) ||
+        right?.careerArchive.some((r) => r.format === f),
+    )
+  : [];
+
+function formatArchiveSummary(row: PlayerCareerArchiveRow | undefined): string {
+  if (!row) return '—';
+  const parts = [`${formatNumber(row.matches)} M`];
+  if (row.runs !== undefined) {
+    parts.push(`${formatNumber(row.runs)} R${row.battingAvg !== undefined ? ` (${formatDecimal(row.battingAvg, 2)})` : ''}`);
+  }
+  if (row.wickets !== undefined && row.wickets > 0) {
+    parts.push(`${formatNumber(row.wickets)} W${row.bowlingAvg !== undefined ? ` (${formatDecimal(row.bowlingAvg, 2)})` : ''}`);
+  }
+  return parts.join(' · ');
+}
+
+function summarizeCaps(honors: { honorType: string; title: string; capNumber?: number }[]): string {
+  const caps = honors.filter(
+    (h) =>
+      (h.honorType === 'test_cap' || h.honorType === 'odi_cap' || h.honorType === 't20i_cap') &&
+      h.capNumber !== undefined,
+  );
+  if (caps.length === 0) return '—';
+  return caps.map((c) => `${c.title} #${c.capNumber}`).join(' · ');
+}
 ---
 <BaseLayout
   title={pageTitle}
-  description="Compare any two men’s or women’s cricketers across Test, ODI, T20I, and global Franchise T20 leagues with visual stat splits and shared teammate insights."
+  description="Compare any two men’s or women’s cricketers across all 7 formats, verified career archives, and shared teammate pathways."
   canonicalPath="/compare"
   noindex={hasCustomQuery}
   ogImagePath={ogPath}
@@ -43,33 +108,48 @@ const pageTitle =
         <a class="btn btn-secondary" href={ogPath}>Open 1200×630 Share Card PNG</a>
       )}
     </div>
-    <form class="search-form" action="/compare" method="get" style="max-width: 100%;">
-      <select name="p1" aria-label="First player">
-        {allPlayers.map((p) => (
-          <option value={p.slug} selected={p.slug === p1Slug}>{p.fullName} ({p.nationality})</option>
-        ))}
-        {left && !allPlayers.some((p) => p.slug === left.player.slug) && (
-          <option value={left.player.slug} selected>{left.player.fullName} ({left.player.nationality})</option>
-        )}
-      </select>
-      <select name="p2" aria-label="Second player">
-        {allPlayers.map((p) => (
-          <option value={p.slug} selected={p.slug === p2Slug}>{p.fullName} ({p.nationality})</option>
-        ))}
-        {right && !allPlayers.some((p) => p.slug === right.player.slug) && (
-          <option value={right.player.slug} selected>{right.player.fullName} ({right.player.nationality})</option>
-        )}
-      </select>
+
+    <form class="compare-picker-grid" action="/compare" method="get" data-compare-form>
+      <PlayerTypeaheadPicker
+        slotKey="a"
+        label="Player A"
+        initialSlug={left?.player.slug ?? p1Slug}
+        initialName={left?.player.fullName ?? qA}
+        placeholder="Search any indexed cricketer…"
+      />
+      <button
+        type="button"
+        class="btn btn-secondary"
+        data-compare-swap
+        aria-label="Swap Player A and Player B"
+        style="margin-bottom: 0.1rem;"
+      >
+        ⇄ Swap
+      </button>
+      <PlayerTypeaheadPicker
+        slotKey="b"
+        label="Player B"
+        initialSlug={right?.player.slug ?? p2Slug}
+        initialName={right?.player.fullName ?? qB}
+        placeholder="Search any indexed cricketer…"
+      />
       <button class="btn btn-primary" type="submit">Compare Players</button>
     </form>
-    <div class="badge-row" style="margin-top: 0.85rem;">
+
+    <div class="badge-row" style="margin-top: 0.9rem;">
       <span class="muted" style="font-size: 0.875rem;">Featured matchups:</span>
-      <a class="badge badge-green" href="/compare?p1=virat-kohli&p2=rashid-khan">Kohli vs Rashid Khan</a>
-      <a class="badge badge-crimson" href="/compare?p1=ellyse-perry&p2=smriti-mandhana">Ellyse Perry vs Smriti Mandhana</a>
-      <a class="badge badge-gold" href="/compare?p1=pat-cummins&p2=jasprit-bumrah">Cummins vs Bumrah</a>
-      <a class="badge badge-slate" href="/compare?p1=saurabh-netravalkar&p2=sandeep-lamichhane">Netravalkar vs Lamichhane</a>
+      <a class="badge badge-green" href="/compare?a=virat-kohli&b=rashid-khan">Kohli vs Rashid Khan</a>
+      <a class="badge badge-crimson" href="/compare?a=ellyse-perry&b=smriti-mandhana">Ellyse Perry vs Smriti Mandhana</a>
+      <a class="badge badge-gold" href="/compare?a=pat-cummins&b=jasprit-bumrah">Cummins vs Bumrah</a>
+      <a class="badge badge-slate" href="/compare?a=saurabh-netravalkar&b=sandeep-lamichhane">Netravalkar vs Lamichhane</a>
     </div>
   </section>
+
+  {missingPlayers.length > 0 && (
+    <div class="notice">
+      <strong>Player not found:</strong> Could not locate <code>{missingPlayers.join(', ')}</code> in the verified archive. Use the search boxes above to pick any indexed cricketer.
+    </div>
+  )}
 
   {left && right && (
     <>
@@ -101,7 +181,10 @@ const pageTitle =
                   <span class="muted" style="font-size: 0.875rem;">Have not shared a team-season</span>
                 ) : (
                   insights.sharedTeammateStints.slice(0, 5).map((st) => (
-                    <a class="badge badge-green" href={`/teams/${st.teamSlug}`}>
+                    <a
+                      class="badge badge-green"
+                      href={`/teams/${st.teamSlug}?comp=${encodeURIComponent(st.competitionSlug)}&season=${encodeURIComponent(st.seasonLabel)}`}
+                    >
                       {st.teamName} ({st.seasonLabel})
                     </a>
                   ))
@@ -137,7 +220,7 @@ const pageTitle =
       )}
 
       <section class="card">
-        <h2 style="margin-top: 0;">Detailed Format Matrix</h2>
+        <h2 style="margin-top: 0;">Detailed 7-Format Matrix (Ball-by-Ball Tracked Seasons)</h2>
         <div class="table-wrap">
           <table class="data-table responsive-table">
             <thead>
@@ -152,6 +235,16 @@ const pageTitle =
                 <td data-label="Metric"><strong>Nationality &amp; Role</strong></td>
                 <td data-label={left.player.fullName}>{left.player.nationality} · {formatRoleLabel(left.player.role)}</td>
                 <td data-label={right.player.fullName}>{right.player.nationality} · {formatRoleLabel(right.player.role)}</td>
+              </tr>
+              <tr>
+                <td data-label="Metric"><strong>Batting / Bowling Style</strong></td>
+                <td data-label={left.player.fullName}>{left.player.battingHand ?? '—'}{left.player.bowlingStyle ? ` · ${left.player.bowlingStyle}` : ''}</td>
+                <td data-label={right.player.fullName}>{right.player.battingHand ?? '—'}{right.player.bowlingStyle ? ` · ${right.player.bowlingStyle}` : ''}</td>
+              </tr>
+              <tr>
+                <td data-label="Metric"><strong>Official International Caps</strong></td>
+                <td data-label={left.player.fullName}>{summarizeCaps(left.player.honors)}</td>
+                <td data-label={right.player.fullName}>{summarizeCaps(right.player.honors)}</td>
               </tr>
               <tr>
                 <td data-label="Metric"><strong>Evidence Tier</strong></td>
@@ -174,9 +267,33 @@ const pageTitle =
                 <td data-label={right.player.fullName}>{formatNumber(right.summary.t20iMatches)} / {formatNumber(right.summary.t20iRuns)} / {formatNumber(right.summary.t20iWickets)}</td>
               </tr>
               <tr>
+                <td data-label="Metric"><strong>First-Class (Mat / Runs / Wkts)</strong></td>
+                <td data-label={left.player.fullName}>{formatNumber(left.summary.firstClassMatches)} / {formatNumber(left.summary.firstClassRuns)} / {formatNumber(left.summary.firstClassWickets)}</td>
+                <td data-label={right.player.fullName}>{formatNumber(right.summary.firstClassMatches)} / {formatNumber(right.summary.firstClassRuns)} / {formatNumber(right.summary.firstClassWickets)}</td>
+              </tr>
+              <tr>
+                <td data-label="Metric"><strong>List A (Mat / Runs / Wkts)</strong></td>
+                <td data-label={left.player.fullName}>{formatNumber(left.summary.listAMatches)} / {formatNumber(left.summary.listARuns)} / {formatNumber(left.summary.listAWickets)}</td>
+                <td data-label={right.player.fullName}>{formatNumber(right.summary.listAMatches)} / {formatNumber(right.summary.listARuns)} / {formatNumber(right.summary.listAWickets)}</td>
+              </tr>
+              <tr>
                 <td data-label="Metric"><strong>Franchise T20 (Mat / Distinct Leagues)</strong></td>
                 <td data-label={left.player.fullName}>{formatNumber(left.summary.franchiseT20Matches)} M ({left.summary.distinctT20Leagues} Lgs)</td>
                 <td data-label={right.player.fullName}>{formatNumber(right.summary.franchiseT20Matches)} M ({right.summary.distinctT20Leagues} Lgs)</td>
+              </tr>
+              <tr>
+                <td data-label="Metric"><strong>Domestic T20 (Mat / Runs / Wkts)</strong></td>
+                <td data-label={left.player.fullName}>{formatNumber(left.summary.domesticT20Matches)} / {formatNumber(left.summary.domesticT20Runs)} / {formatNumber(left.summary.domesticT20Wickets)}</td>
+                <td data-label={right.player.fullName}>{formatNumber(right.summary.domesticT20Matches)} / {formatNumber(right.summary.domesticT20Runs)} / {formatNumber(right.summary.domesticT20Wickets)}</td>
+              </tr>
+              <tr class="summary-total-row">
+                <td data-label="Metric"><strong>All-Format Ball-by-Ball Total (Mat / Runs / Wkts / Ct-St)</strong></td>
+                <td data-label={left.player.fullName}>
+                  <strong>{formatNumber(left.summary.totalMatches)}</strong> / <strong>{formatNumber(left.summary.totalRuns)}</strong> / <strong>{formatNumber(left.summary.totalWickets)}</strong> / {left.summary.totalCatches}-{left.summary.totalStumpings}
+                </td>
+                <td data-label={right.player.fullName}>
+                  <strong>{formatNumber(right.summary.totalMatches)}</strong> / <strong>{formatNumber(right.summary.totalRuns)}</strong> / <strong>{formatNumber(right.summary.totalWickets)}</strong> / {right.summary.totalCatches}-{right.summary.totalStumpings}
+                </td>
               </tr>
               <tr>
                 <td data-label="Metric"><strong>T20 League Passport</strong></td>
@@ -187,6 +304,186 @@ const pageTitle =
           </table>
         </div>
       </section>
+
+      {hasArchiveCompare && archiveFormats.length > 0 && (
+        <section class="card career-archive-card">
+          <div class="section-header">
+            <h2 style="margin: 0;">Verified Career Archive Comparison</h2>
+            <Badge variant="gold">Wikipedia CC-BY-SA 4.0 · Not summed into ball-by-ball totals</Badge>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table responsive-table">
+              <thead>
+                <tr>
+                  <th>Archive Format</th>
+                  <th>{left.player.fullName}</th>
+                  <th>{right.player.fullName}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {archiveFormats.map((fmt) => {
+                  const lRow = left.careerArchive.find((r) => r.format === fmt);
+                  const rRow = right.careerArchive.find((r) => r.format === fmt);
+                  return (
+                    <tr>
+                      <td data-label="Format"><strong>{formatFormatLabel(fmt)}</strong></td>
+                      <td data-label={left.player.fullName}>
+                        {formatArchiveSummary(lRow)}
+                        {lRow?.asOfDate && <div class="muted" style="font-size: 0.75rem;">As of {lRow.asOfDate}</div>}
+                      </td>
+                      <td data-label={right.player.fullName}>
+                        {formatArchiveSummary(rRow)}
+                        {rRow?.asOfDate && <div class="muted" style="font-size: 0.75rem;">As of {rRow.asOfDate}</div>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </>
   )}
+
+  <script is:inline>
+    (function () {
+      const form = document.querySelector('[data-compare-form]');
+      if (!form) return;
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      const pickers = Array.from(form.querySelectorAll('[data-compare-picker]'));
+      pickers.forEach((slot) => {
+        const key = slot.getAttribute('data-compare-picker');
+        const input = slot.querySelector('[data-compare-input]');
+        const slugInput = slot.querySelector('[data-compare-slug]');
+        const list = slot.querySelector('[data-compare-list]');
+        if (!input || !slugInput || !list) return;
+
+        let timer = null;
+        let activeIdx = -1;
+        let lastItems = [];
+
+        function closeList() {
+          list.hidden = true;
+          list.innerHTML = '';
+          input.setAttribute('aria-expanded', 'false');
+          input.removeAttribute('aria-activedescendant');
+          activeIdx = -1;
+        }
+
+        function selectItem(item) {
+          input.value = item.label;
+          slugInput.value = item.slug || String(item.href || '').replace(/^\/players\//, '');
+          closeList();
+        }
+
+        function render(items) {
+          lastItems = items;
+          activeIdx = -1;
+          if (!items.length) {
+            list.innerHTML = '<div class="typeahead-footer" style="color: var(--muted);">No indexed players matched</div>';
+            list.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+            return;
+          }
+          list.innerHTML = items
+            .map(
+              (item, idx) =>
+                `<button type="button" id="cmp-opt-${key}-${idx}" class="typeahead-item" role="option" data-cmp-idx="${idx}" style="width:100%;border:none;background:transparent;text-align:left;cursor:pointer;">
+                  <span class="typeahead-item-text">
+                    <span class="typeahead-item-label">${escapeHtml(item.label)}</span>
+                    <span class="typeahead-item-sub">${escapeHtml(item.sublabel)}</span>
+                  </span>
+                  <span class="typeahead-tag">player</span>
+                </button>`,
+            )
+            .join('');
+          list.hidden = false;
+          input.setAttribute('aria-expanded', 'true');
+          Array.from(list.querySelectorAll('[data-cmp-idx]')).forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const i = Number(btn.getAttribute('data-cmp-idx'));
+              if (lastItems[i]) selectItem(lastItems[i]);
+            });
+          });
+        }
+
+        input.addEventListener('input', () => {
+          slugInput.value = '';
+          const q = input.value.trim();
+          if (timer) clearTimeout(timer);
+          if (q.length < 2) {
+            closeList();
+            return;
+          }
+          timer = setTimeout(async () => {
+            try {
+              const res = await fetch(`/api/search.json?type=player&q=${encodeURIComponent(q)}&limit=10`);
+              if (!res.ok) return;
+              const data = await res.json();
+              if (input.value.trim() === q) {
+                render(Array.isArray(data.items) ? data.items : []);
+              }
+            } catch {
+              // preserve server-side qa/qb resolution fallback
+            }
+          }, 160);
+        });
+
+        input.addEventListener('keydown', (e) => {
+          if (list.hidden) return;
+          const opts = Array.from(list.querySelectorAll('[data-cmp-idx]'));
+          if (e.key === 'Escape') {
+            closeList();
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            activeIdx = Math.min(activeIdx + 1, opts.length - 1);
+            opts.forEach((el, i) => el.classList.toggle('active', i === activeIdx));
+            if (opts[activeIdx]) input.setAttribute('aria-activedescendant', opts[activeIdx].id);
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            activeIdx = Math.max(activeIdx - 1, -1);
+            opts.forEach((el, i) => el.classList.toggle('active', i === activeIdx));
+            if (activeIdx >= 0 && opts[activeIdx]) {
+              input.setAttribute('aria-activedescendant', opts[activeIdx].id);
+            } else {
+              input.removeAttribute('aria-activedescendant');
+            }
+          } else if (e.key === 'Enter' && activeIdx >= 0 && lastItems[activeIdx]) {
+            e.preventDefault();
+            selectItem(lastItems[activeIdx]);
+          }
+        });
+
+        document.addEventListener('click', (e) => {
+          if (!slot.contains(e.target)) closeList();
+        });
+      });
+
+      const swapBtn = form.querySelector('[data-compare-swap]');
+      if (swapBtn) {
+        swapBtn.addEventListener('click', () => {
+          const inA = form.querySelector('[data-compare-input="a"]');
+          const inB = form.querySelector('[data-compare-input="b"]');
+          const slugA = form.querySelector('[data-compare-slug="a"]');
+          const slugB = form.querySelector('[data-compare-slug="b"]');
+          if (!inA || !inB || !slugA || !slugB) return;
+          const tmpName = inA.value;
+          const tmpSlug = slugA.value;
+          inA.value = inB.value;
+          slugA.value = slugB.value;
+          inB.value = tmpName;
+          slugB.value = tmpSlug;
+        });
+      }
+    })();
+  </script>
 </BaseLayout>

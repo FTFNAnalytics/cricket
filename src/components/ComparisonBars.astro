@@ -9,24 +9,27 @@ interface Props {
 
 const { left, right } = Astro.props;
 
-const leftRuns =
-  left.summary.testRuns + left.summary.odiRuns + left.summary.t20iRuns + left.summary.franchiseT20Runs;
-const rightRuns =
-  right.summary.testRuns + right.summary.odiRuns + right.summary.t20iRuns + right.summary.franchiseT20Runs;
-const leftWkts =
-  left.summary.testWickets + left.summary.odiWickets + left.summary.t20iWickets + left.summary.franchiseT20Wickets;
-const rightWkts =
-  right.summary.testWickets + right.summary.odiWickets + right.summary.t20iWickets + right.summary.franchiseT20Wickets;
-
-const rows = [
-  { label: 'Test Matches', a: left.summary.testMatches, b: right.summary.testMatches },
-  { label: 'ODI Matches', a: left.summary.odiMatches, b: right.summary.odiMatches },
-  { label: 'T20I Matches', a: left.summary.t20iMatches, b: right.summary.t20iMatches },
-  { label: 'Franchise T20 Matches', a: left.summary.franchiseT20Matches, b: right.summary.franchiseT20Matches },
-  { label: 'Distinct T20 Leagues', a: left.summary.distinctT20Leagues, b: right.summary.distinctT20Leagues },
-  { label: 'Total Verified Runs', a: leftRuns, b: rightRuns },
-  { label: 'Total Verified Wickets', a: leftWkts, b: rightWkts },
+const baseRows = [
+  { label: 'Test Matches', a: left.summary.testMatches, b: right.summary.testMatches, always: true },
+  { label: 'ODI Matches', a: left.summary.odiMatches, b: right.summary.odiMatches, always: true },
+  { label: 'T20I Matches', a: left.summary.t20iMatches, b: right.summary.t20iMatches, always: true },
+  { label: 'First-Class Matches', a: left.summary.firstClassMatches, b: right.summary.firstClassMatches, always: false },
+  { label: 'List A Matches', a: left.summary.listAMatches, b: right.summary.listAMatches, always: false },
+  { label: 'Franchise T20 Matches', a: left.summary.franchiseT20Matches, b: right.summary.franchiseT20Matches, always: true },
+  { label: 'Domestic T20 Matches', a: left.summary.domesticT20Matches, b: right.summary.domesticT20Matches, always: false },
+  { label: 'Distinct T20 Leagues', a: left.summary.distinctT20Leagues, b: right.summary.distinctT20Leagues, always: true },
+  { label: 'All-Format Tracked Matches', a: left.summary.totalMatches, b: right.summary.totalMatches, always: true },
+  { label: 'All-Format Verified Runs', a: left.summary.totalRuns, b: right.summary.totalRuns, always: true },
+  { label: 'All-Format Verified Wickets', a: left.summary.totalWickets, b: right.summary.totalWickets, always: true },
+  {
+    label: 'Catches & Stumpings',
+    a: left.summary.totalCatches + left.summary.totalStumpings,
+    b: right.summary.totalCatches + right.summary.totalStumpings,
+    always: false,
+  },
 ];
+
+const rows = baseRows.filter((r) => r.always || r.a > 0 || r.b > 0);
 ---
 
 <section class="card" aria-label="Visual stat comparison bars">

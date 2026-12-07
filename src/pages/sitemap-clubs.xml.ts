@@ -1,23 +1,20 @@
 import type { APIRoute } from 'astro';
 import { getRepository } from '../lib/db';
 import { getSiteUrl } from '../lib/seo';
+import { buildUrlSetXml, SITEMAP_SHARD_SIZE } from '../lib/sitemap';
 
 export const GET: APIRoute = async ({ site }) => {
   const baseUrl = getSiteUrl(site);
-  const teams = await getRepository().listTeams();
-
-  const urls = teams.map((t) => {
-    const isClub = ['grade_club', 'school', 'university', 'academy'].includes(t.teamType);
-    return `${baseUrl}${isClub ? '/clubs/' : '/teams/'}${t.slug}`;
-  });
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((loc) => `  <url><loc>${loc}</loc></url>`).join('\n')}
-</urlset>
-`;
+  const entries = await getRepository().listTeamAndClubSitemapEntries(1, SITEMAP_SHARD_SIZE);
+  const urls = entries.map((e) =>
+    e.isClub ? `${baseUrl}/clubs/${e.slug}` : `${baseUrl}/teams/${e.slug}`,
+  );
+  const xml = buildUrlSetXml(urls) + '\n';
   return new Response(xml, {
     status: 200,
-    headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
   });
 };

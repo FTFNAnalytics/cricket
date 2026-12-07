@@ -6,7 +6,7 @@ export const GET: APIRoute = async () => {
   const pathways = await getRepository().listPathways();
 
   const attribution =
-    '# Source: The Long Road: Cricket (https://thelongroadcricket.com) — Underlying match & people records via Cricsheet.org (CC-BY 4.0) & Official Board Archives';
+    '# Source: The Long Road: Cricket (https://thelongroadcricket.com) — Underlying match & people records via Cricsheet.org (CC-BY 4.0), Wikidata (CC0), Wikimedia/Wikipedia (CC-BY-SA 4.0) & Official Board Archives';
   const header = [
     'pathway_slug',
     'from_competition',
@@ -21,9 +21,9 @@ export const GET: APIRoute = async () => {
       pw.slug,
       pw.fromName,
       pw.toName,
-      pw.graduates.length,
+      pw.totalGraduates,
       pw.avgYearsToStepUp,
-      pw.graduates.map((g) => g.fullName).join(' | '),
+      pw.graduates.slice(0, 25).map((g) => g.fullName).join(' | '),
     ]
       .map(escapeCsvCell)
       .join(','),
@@ -35,6 +35,7 @@ export const GET: APIRoute = async () => {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': 'attachment; filename="the-long-road-cricket-pathways.csv"',
+      'Cache-Control': 'public, max-age=3600',
     },
   });
 };

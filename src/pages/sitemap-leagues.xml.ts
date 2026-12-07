@@ -3,16 +3,16 @@ import { ARCHETYPE_DEFINITIONS, slugifySegment } from '../lib/archetypes';
 import { getRepository } from '../lib/db';
 import { HONOR_CATEGORIES } from '../lib/seed-data';
 import { getSiteUrl } from '../lib/seo';
+import { buildUrlSetXml } from '../lib/sitemap';
 
 export const GET: APIRoute = async ({ site }) => {
   const baseUrl = getSiteUrl(site);
   const repo = getRepository();
-  const [competitions, nations, pathways, cohorts, cityDir] = await Promise.all([
+  const [competitions, nations, pathways, cohorts] = await Promise.all([
     repo.listCompetitions(),
     repo.listNationDirectory(),
     repo.listPathways(),
     repo.listU19Cohorts(),
-    repo.listCities({ limit: 250 }),
   ]);
 
   const staticPaths = [
@@ -54,6 +54,10 @@ export const GET: APIRoute = async ({ site }) => {
     }
   }
 
+  const u19Urls = Array.from(
+    new Set(cohorts.map((u) => `${baseUrl}/world-cup/u19/${u.year}`)),
+  );
+
   const urls = [
     ...staticPaths.map((p) => `${baseUrl}${p}`),
     ...HONOR_CATEGORIES.map((h) => `${baseUrl}/honors/${h.slug}`),
@@ -62,17 +66,15 @@ export const GET: APIRoute = async ({ site }) => {
     ...seasonUrls,
     ...nations.map((n) => `${baseUrl}/nations/${n.code.toLowerCase()}`),
     ...pathways.map((pw) => `${baseUrl}/pathways/${pw.slug}`),
-    ...cohorts.map((u) => `${baseUrl}/world-cup/u19/${u.year}`),
-    ...cityDir.cities.map((ct) => `${baseUrl}/cities/${ct.slug}`),
+    ...u19Urls,
   ];
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((loc) => `  <url><loc>${loc}</loc></url>`).join('\n')}
-</urlset>
-`;
+  const xml = buildUrlSetXml(urls) + '\n';
   return new Response(xml, {
     status: 200,
-    headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
   });
 };

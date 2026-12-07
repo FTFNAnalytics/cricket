@@ -103,13 +103,81 @@ def extract_u19_squad_links_from_wikitext(wikitext: str) -> dict[str, list[tuple
     return {k: v for k, v in squads.items() if len(v) >= 5}
 
 
+def _load_local_enwiki_title_to_qid(cache: SnapshotCache) -> dict[str, str]:
+    """Load exact enwiki title -> QID mappings from local wikidata_enwiki_sitelinks.json and cached API snapshots."""
+    title_to_qid: dict[str, str] = {}
+    sl_path = cache.root / "wikidata_enwiki_sitelinks.json"
+    if sl_path.is_file():
+        try:
+            payload = json.loads(sl_path.read_text(encoding="utf-8"))
+            sitelinks = payload.get("sitelinks") if isinstance(payload, dict) else None
+            if isinstance(sitelinks, dict):
+                for qid, title in sitelinks.items():
+                    if isinstance(qid, str) and isinstance(title, str) and title:
+                        title_to_qid[title] = qid
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            pass
+
+    for mpath in cache.root.glob("*.meta.json"):
+        try:
+            meta = json.loads(mpath.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(meta, dict):
+            continue
+        url = str(meta.get("url") or "")
+        if "en.wikipedia.org" not in url or "ppprop=wikibase_item" not in url:
+            continue
+        fname = meta.get("file")
+        if not isinstance(fname, str):
+            continue
+        dpath = cache.root / fname
+        if not dpath.is_file():
+            continue
+        try:
+            data = json.loads(dpath.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        _ingest_pageprops_payload(data, title_to_qid)
+    return title_to_qid
+
+
+def _ingest_pageprops_payload(data: dict[str, Any], title_to_qid: dict[str, str]) -> None:
+    q = data.get("query") or {}
+    norm_map = {n["to"]: n["from"] for n in q.get("normalized") or []}
+    redir_map: dict[str, list[str]] = {}
+    for r in q.get("redirects") or []:
+        if r.get("tofragment"):
+            continue
+        target = str(r.get("to") or "")
+        if not target or target.startswith("List of ") or target.endswith(" squads"):
+            continue
+        if "from" in r:
+            redir_map.setdefault(target, []).append(r["from"])
+
+    for page in (q.get("pages") or {}).values():
+        qid = (page.get("pageprops") or {}).get("wikibase_item")
+        ptitle = page.get("title")
+        if not qid or not ptitle:
+            continue
+        title_to_qid[ptitle] = qid
+        if ptitle in norm_map:
+            title_to_qid[norm_map[ptitle]] = qid
+        for src in redir_map.get(ptitle, []):
+            title_to_qid[src] = qid
+            if src in norm_map:
+                title_to_qid[norm_map[src]] = qid
+
+
 def resolve_wiki_titles_to_qids(titles: list[str], cache: SnapshotCache, force: bool = False) -> dict[str, str]:
     """Batch-resolve Wikipedia article titles (50 per request) to canonical Wikidata QIDs."""
-    unique_titles = sorted(set(titles))
-    title_to_qid: dict[str, str] = {}
+    import time
 
-    for i in range(0, len(unique_titles), 50):
-        batch = unique_titles[i : i + 50]
+    title_to_qid: dict[str, str] = {} if force else _load_local_enwiki_title_to_qid(cache)
+    remaining = sorted({t for t in titles if t and t not in title_to_qid})
+
+    for i in range(0, len(remaining), 50):
+        batch = remaining[i : i + 50]
         params = urllib.parse.urlencode(
             {
                 "action": "query",
@@ -121,28 +189,21 @@ def resolve_wiki_titles_to_qids(titles: list[str], cache: SnapshotCache, force: 
             }
         )
         url = f"{WIKIPEDIA_API}?{params}"
-        raw = fetch_bytes(url, cache=cache, suffix=".json", force=force, timeout=30)
-        data = json.loads(raw.decode("utf-8"))
-        q = data.get("query") or {}
-
-        # Track normalizations and redirects back to original titles
-        norm_map = {n["to"]: n["from"] for n in q.get("normalized") or []}
-        redir_map: dict[str, list[str]] = {}
-        for r in q.get("redirects") or []:
-            redir_map.setdefault(r["to"], []).append(r["from"])
-
-        for page in (q.get("pages") or {}).values():
-            qid = (page.get("pageprops") or {}).get("wikibase_item")
-            ptitle = page.get("title")
-            if not qid or not ptitle:
-                continue
-            title_to_qid[ptitle] = qid
-            if ptitle in norm_map:
-                title_to_qid[norm_map[ptitle]] = qid
-            for src in redir_map.get(ptitle, []):
-                title_to_qid[src] = qid
-                if src in norm_map:
-                    title_to_qid[norm_map[src]] = qid
+        raw: bytes | None = None
+        for attempt in range(3):
+            try:
+                raw = fetch_bytes(url, cache=cache, suffix=".json", force=force or (attempt > 0), timeout=30)
+                break
+            except Exception:  # noqa: BLE001
+                if attempt + 1 < 3:
+                    time.sleep(1.0 * (attempt + 1))
+        if raw is None:
+            continue
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        _ingest_pageprops_payload(data, title_to_qid)
 
     return title_to_qid
 
@@ -152,11 +213,12 @@ def run_wikimedia_u19(
     qid_to_cricsheet: dict[str, str],
     years: list[int] | None = None,
     force: bool = False,
+    known_qids: set[str] | None = None,
 ) -> tuple[AdapterResult, int]:
     """
     Fetch historical Men's (1998-2026) and Women's (2023-2025) U19 World Cup squads from Wikipedia,
-    deterministically join every player via Wikidata QID -> Cricsheet hex ID, and return verified
-    roster_only stints + u19_world_cup honors (plus count of unmatched players for audit).
+    deterministically join every player via Wikidata QID -> Cricsheet hex ID or known DB Wikidata QID,
+    and return verified roster_only stints + u19_world_cup honors (plus count of unmatched players for audit).
     """
     selected = [p for p in U19_PAGES if not years or p.year in years]
     parsed_pages: list[tuple[U19PageSpec, dict[str, list[tuple[str, str]]]]] = []
@@ -206,13 +268,16 @@ def run_wikimedia_u19(
             for title, display in members:
                 qid = title_to_qid.get(title)
                 hex_id = qid_to_cricsheet.get(qid) if qid else None
-                if not hex_id:
+                is_known_wd = bool(qid and known_qids is not None and qid in known_qids)
+                if not hex_id and not is_known_wd:
                     unmatched += 1
                     continue
-                if (hex_id, team_slug) in seen_player_team:
+                dedup_id = hex_id or qid
+                assert dedup_id is not None
+                if (dedup_id, team_slug) in seen_player_team:
                     continue
-                seen_player_team.add((hex_id, team_slug))
-                matched_in_year.add(hex_id)
+                seen_player_team.add((dedup_id, team_slug))
+                matched_in_year.add(dedup_id)
 
                 result.player_seasons.append(
                     PlayerSeasonAggregate(
@@ -229,6 +294,7 @@ def run_wikimedia_u19(
                         matches=0,
                         source_id="icc_official",
                         source_url=f"https://en.wikipedia.org/wiki/{urllib.parse.quote(spec.page_title.replace(' ', '_'))}",
+                        wikidata_qid=qid,
                     )
                 )
                 result.honors.append(
@@ -240,6 +306,7 @@ def run_wikimedia_u19(
                         year=spec.year,
                         team_or_nation=team_name,
                         source_id="icc_official",
+                        wikidata_qid=qid,
                     )
                 )
 

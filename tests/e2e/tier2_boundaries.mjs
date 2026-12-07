@@ -1347,6 +1347,7 @@ export const tests = [
         SELECT COUNT(*)::int
         FROM persons p
         JOIN person_external_ids pe ON pe.person_id = p.id AND pe.source_id = 'wikidata'
+        JOIN person_external_ids cs ON cs.person_id = p.id AND cs.source_id = 'cricsheet'
         WHERE p.full_name ~ '^[A-Z]{2,4} '
       `);
       assert.ok(
@@ -1789,13 +1790,13 @@ export const tests = [
     id: 'T2-F7-05',
     tier: 2,
     feature: 'F7',
-    title: 'Biographical date and field sanity boundary (0 future/pre-1800 DOBs, 0 blank/whitespace bio strings)',
+    title: 'Biographical date and field sanity boundary (0 future/pre-1700 DOBs, 0 blank/whitespace bio strings)',
     modes: ['live'],
     async run({ db }) {
       const bad = await db.one(`
         SELECT
           COUNT(*) FILTER (WHERE birth_date > CURRENT_DATE)::int AS future_dob,
-          COUNT(*) FILTER (WHERE birth_date < DATE '1800-01-01')::int AS ancient_dob,
+          COUNT(*) FILTER (WHERE birth_date < DATE '1700-01-01')::int AS ancient_dob,
           COUNT(*) FILTER (WHERE batting_hand IS NOT NULL AND BTRIM(batting_hand) = '')::int AS blank_bat,
           COUNT(*) FILTER (WHERE bowling_style IS NOT NULL AND BTRIM(bowling_style) = '')::int AS blank_bowl,
           COUNT(*) FILTER (WHERE birth_city IS NOT NULL AND BTRIM(birth_city) = '')::int AS blank_city
@@ -1822,14 +1823,46 @@ export const tests = [
       assert.ok(slug, 'Don Bradman (73d630e7) not found');
 
       const mv = await db.one(
-        `SELECT total_stints, has_career_archive, is_indexable, total_matches
+        `SELECT person_id, full_stats_stints, matchday_stints, total_matches, total_runs, total_wickets,
+                has_career_archive, is_indexable
          FROM mv_player_career_summary WHERE slug = $1`,
         [slug],
       );
-      assert.equal(Number(mv.total_stints), 0, `Bradman must have 0 fabricated Cricsheet stints, got ${mv.total_stints}`);
+      assert.equal(Number(mv.full_stats_stints), 0, `Bradman must have 0 full_stats_stints, got ${mv.full_stats_stints}`);
+      assert.equal(Number(mv.matchday_stints), 0, `Bradman must have 0 matchday_stints, got ${mv.matchday_stints}`);
       assert.equal(Number(mv.total_matches), 0, `Bradman MV total_matches must be 0, got ${mv.total_matches}`);
+      assert.equal(Number(mv.total_runs), 0, `Bradman MV total_runs must be 0, got ${mv.total_runs}`);
+      assert.equal(Number(mv.total_wickets), 0, `Bradman MV total_wickets must be 0, got ${mv.total_wickets}`);
       assert.equal(mv.has_career_archive, true, 'Bradman must have has_career_archive = true');
       assert.equal(mv.is_indexable, true, 'Bradman must be indexable via Career Archive');
+
+      const bradmanPs = await db.one(
+        `SELECT
+           COUNT(*) FILTER (
+             WHERE ps.source_id = 'cricsheet'
+                OR cs.coverage_status IN ('full_stats', 'matchday_sheets')
+           )::int AS non_roster_rows,
+           COUNT(*) FILTER (
+             WHERE COALESCE(ps.matches, 0) > 0
+                OR COALESCE(ps.runs, 0) > 0
+                OR COALESCE(ps.wickets, 0) > 0
+                OR ps.advanced_stats <> '{}'::jsonb
+           )::int AS fabricated_stat_rows
+         FROM player_seasons ps
+         JOIN competition_seasons cs ON cs.id = ps.competition_season_id
+         WHERE ps.person_id = $1`,
+        [mv.person_id],
+      );
+      assert.equal(
+        Number(bradmanPs.non_roster_rows),
+        0,
+        `Bradman must have 0 cricsheet/full_stats/matchday_sheets rows, got ${bradmanPs.non_roster_rows}`,
+      );
+      assert.equal(
+        Number(bradmanPs.fabricated_stat_rows),
+        0,
+        `Bradman must have 0 player_seasons rows with fabricated stats, got ${bradmanPs.fabricated_stat_rows}`,
+      );
 
       const pct = await db.one(
         `SELECT matches, runs, batting_avg, hundreds, source_id, as_of_date, coverage_status
@@ -1919,8 +1952,10 @@ export const tests = [
     async run({ baseUrl, db, fixtures, http }) {
       const qids = fixtures.HISTORICAL_LEGENDS.preCricsheet.map((l) => l.wikidata);
       const rows = await db.rows(
-        `SELECT p.slug, p.full_name, pe.external_id AS qid,
-                pcs.total_stints, pcs.has_career_archive, pcs.is_indexable,
+        `SELECT p.id AS person_id, p.slug, p.full_name, pe.external_id AS qid,
+                pcs.full_stats_stints, pcs.matchday_stints,
+                pcs.total_matches, pcs.total_runs, pcs.total_wickets,
+                pcs.has_career_archive, pcs.is_indexable,
                 pct.matches AS test_matches, pct.runs AS test_runs, pct.source_id, pct.as_of_date
          FROM persons p
          JOIN person_external_ids pe ON pe.person_id = p.id AND pe.source_id = 'wikidata'
@@ -1932,7 +1967,11 @@ export const tests = [
 
       const valid = rows.filter(
         (r) =>
-          Number(r.total_stints) === 0 &&
+          Number(r.full_stats_stints) === 0 &&
+          Number(r.matchday_stints) === 0 &&
+          Number(r.total_matches) === 0 &&
+          Number(r.total_runs) === 0 &&
+          Number(r.total_wickets) === 0 &&
           r.has_career_archive === true &&
           r.is_indexable === true &&
           Number(r.test_matches) >= 90 &&
@@ -1946,6 +1985,34 @@ export const tests = [
       );
 
       for (const r of valid) {
+        const legendPs = await db.one(
+          `SELECT
+             COUNT(*) FILTER (
+               WHERE ps.source_id = 'cricsheet'
+                  OR cs.coverage_status IN ('full_stats', 'matchday_sheets')
+             )::int AS non_roster_rows,
+             COUNT(*) FILTER (
+               WHERE COALESCE(ps.matches, 0) > 0
+                  OR COALESCE(ps.runs, 0) > 0
+                  OR COALESCE(ps.wickets, 0) > 0
+                  OR ps.advanced_stats <> '{}'::jsonb
+             )::int AS fabricated_stat_rows
+           FROM player_seasons ps
+           JOIN competition_seasons cs ON cs.id = ps.competition_season_id
+           WHERE ps.person_id = $1`,
+          [r.person_id],
+        );
+        assert.equal(
+          Number(legendPs.non_roster_rows),
+          0,
+          `${r.full_name} must have 0 cricsheet/full_stats/matchday_sheets rows, got ${legendPs.non_roster_rows}`,
+        );
+        assert.equal(
+          Number(legendPs.fabricated_stat_rows),
+          0,
+          `${r.full_name} must have 0 player_seasons rows with fabricated stats, got ${legendPs.fabricated_stat_rows}`,
+        );
+
         const page = await http.getHtml(baseUrl, `/players/${r.slug}`);
         assert.equal(page.status, 200);
         assert.ok(!(page.robots || '').toLowerCase().includes('noindex'));

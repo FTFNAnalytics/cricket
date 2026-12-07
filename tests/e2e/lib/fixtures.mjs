@@ -304,9 +304,9 @@ export const HISTORICAL_LEGENDS = deepFreeze({
     nation: 'India',
   },
   preCricsheet: [
-    { name: 'Viv Richards', wikidata: 'Q313583', cricinfo: '52812' },
-    { name: 'Garfield Sobers', wikidata: 'Q313399', cricinfo: '52946' },
-    { name: 'Sunil Gavaskar', wikidata: 'Q313554', cricinfo: '28794' },
+    { name: 'Viv Richards', wikidata: 'Q738016', cricinfo: '52812' },
+    { name: 'Garfield Sobers', wikidata: 'Q981485', cricinfo: '52946' },
+    { name: 'Sunil Gavaskar', wikidata: 'Q558182', cricinfo: '28794' },
   ],
   women: {
     belindaClark: { name: 'Belinda Clark', cricsheet: '124b57a7', odiMatchesRange: [110, 125], minOdiRuns: 4500 },
@@ -404,6 +404,31 @@ export const EXTREME_STAT_PLAYERS = deepFreeze({
     { name: 'Sarah Bryce', baselineSlug: 'sj-bryce-2ca65aee', cricsheet: '2ca65aee' },
   ],
 });
+
+export const U19_COMPETITIONS = deepFreeze({
+  men: { slug: 'icc-u19-world-cup', seasons: ['2008', '2018'] },
+  women: { slug: 'icc-womens-u19-t20-world-cup', seasons: ['2023', '2025'] },
+});
+
+export const KEY_COMPETITION_SLUGS = deepFreeze({
+  countyChampionship: 'county-championship',
+  vitalityT20Blast: 'vitality-t20-blast',
+  ipl: 'indian-premier-league',
+  associateMensT20i: 'icc-associate-t20i-and-cwc-league-2',
+  associateWomensT20i: 'womens-associate-t20i',
+  mensU19: 'icc-u19-world-cup',
+  womensU19: 'icc-womens-u19-t20-world-cup',
+});
+
+export const ARCHETYPE_ROLE_SLUGS = deepFreeze([
+  'wrist-and-leg-spinners',
+  'express-pace-bowlers',
+  'true-dual-threat-all-rounders',
+]);
+
+export const ORIGIN_CLUB_FIXTURES = deepFreeze([
+  { slug: 'penrith-cricket-club', name: 'Penrith District Cricket Club', country: 'Australia' },
+]);
 
 /**
  * Dynamically resolve a player via `/api/search.json?q=...&type=player`.

@@ -1,26 +1,30 @@
 import type { APIRoute } from 'astro';
 import { getRepository } from '../lib/db';
 import { getSiteUrl } from '../lib/seo';
+import { buildSitemapIndexXml, SITEMAP_SHARD_SIZE } from '../lib/sitemap';
 
 export const GET: APIRoute = async ({ site }) => {
   const baseUrl = getSiteUrl(site);
   const now = new Date().toISOString();
-  const stats = await getRepository().getSiteStats();
-  const playerShards = Math.max(1, Math.ceil(stats.indexablePlayers / 10000));
+  const counts = await getRepository().getSitemapCounts();
 
-  const sitemaps = [
+  const playerShards = Math.max(1, Math.ceil(counts.indexablePlayers / SITEMAP_SHARD_SIZE));
+  const clubShards = Math.max(1, Math.ceil(counts.teamsAndClubs / SITEMAP_SHARD_SIZE));
+  const cityShards = Math.max(1, Math.ceil(counts.cities / SITEMAP_SHARD_SIZE));
+
+  const sitemaps: string[] = [
     ...Array.from({ length: playerShards }, (_, i) => `${baseUrl}/sitemap-players-${i + 1}.xml`),
     `${baseUrl}/sitemap-leagues.xml`,
-    `${baseUrl}/sitemap-clubs.xml`,
+    ...Array.from({ length: clubShards }, (_, i) => `${baseUrl}/sitemap-clubs-${i + 1}.xml`),
+    ...Array.from({ length: cityShards }, (_, i) => `${baseUrl}/sitemap-cities-${i + 1}.xml`),
   ];
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${sitemaps.map((loc) => `  <sitemap><loc>${loc}</loc><lastmod>${now}</lastmod></sitemap>`).join('\n')}
-</sitemapindex>
-`;
+  const xml = buildSitemapIndexXml(sitemaps, now) + '\n';
   return new Response(xml, {
     status: 200,
-    headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
   });
 };

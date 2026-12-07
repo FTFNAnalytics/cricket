@@ -1,18 +1,26 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
+import { selectTeamSquad } from '../../lib/repository';
 import { slugifySegment } from '../../lib/archetypes';
 import { buildTeamJsonLd, getSiteUrl } from '../../lib/seo';
 import { formatNumber, formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
 
 const { slug } = Astro.params;
+const selectedCompParam = (Astro.url.searchParams.get('comp') ?? '').trim();
 const selectedSeasonParam = (Astro.url.searchParams.get('season') ?? '').trim();
-const hasSeasonFilter = Astro.url.searchParams.has('season');
+const page = parsePageParam(Astro.url.searchParams.get('page'));
+const hasSquadOrPageFilter =
+  Astro.url.searchParams.has('comp') ||
+  Astro.url.searchParams.has('season') ||
+  page > 1;
 
 const repo = getRepository();
 const [data, breakdown] = await Promise.all([
-  slug ? repo.getTeamBySlug(slug) : null,
+  slug ? repo.getTeamBySlug(slug, { page, pageSize: 50 }) : null,
   slug ? repo.getTeamSeasonBreakdown(slug) : { seasons: [], honors: [] },
 ]);
 
@@ -22,20 +30,22 @@ if (!data) {
 
 const { team, alumni } = data;
 const { seasons, honors } = breakdown;
-
-const activeSquad =
-  (selectedSeasonParam
-    ? seasons.find((s) => s.seasonLabel === selectedSeasonParam || slugifySegment(s.seasonLabel) === selectedSeasonParam)
-    : undefined) ?? seasons[0];
+const activeSquad = selectTeamSquad(seasons, selectedCompParam, selectedSeasonParam);
 
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
+const pageParams = { comp: selectedCompParam || undefined, season: selectedSeasonParam || undefined };
+const prevPage = getPrevPage(alumni.page, alumni.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl(`/teams/${team.slug}`, pageParams, prevPage) : undefined;
+const nextPath = alumni.page < alumni.totalPages ? buildPaginatedUrl(`/teams/${team.slug}`, pageParams, alumni.page + 1) : undefined;
 ---
 <BaseLayout
   title={`${team.name} — Roster, Year-by-Year Squads & Pathway Profile`}
   description={team.summary}
   canonicalPath={`/teams/${team.slug}`}
-  noindex={hasSeasonFilter}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={hasSquadOrPageFilter}
   ogImagePath={`/clubs/${team.slug}/og.png`}
   jsonLd={jsonLd}
 >
@@ -50,11 +60,11 @@ const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
     <div class="badge-row">
       <Badge variant="gold">{team.shortName}</Badge>
       {team.foundedYear && <Badge variant="slate">Founded {team.foundedYear}</Badge>}
-      <Badge variant="green">{alumni.length} Tracked Players</Badge>
-      {seasons.length > 0 && <Badge variant="crimson">{seasons.length} Season Squads</Badge>}
+      <Badge variant="green">{formatNumber(alumni.total)} Tracked Players</Badge>
+      {seasons.length > 0 && <Badge variant="crimson">{formatNumber(seasons.length)} Season Squads</Badge>}
       <a class="badge badge-slate" href="/feeder-rankings">Feeder Rankings →</a>
-      {alumni.length >= 2 && (
-        <a class="badge badge-gold" href={`/compare?p1=${alumni[0].slug}&p2=${alumni[1].slug}`}>
+      {alumni.items.length >= 2 && (
+        <a class="badge badge-gold" href={`/compare?a=${alumni.items[0].slug}&b=${alumni.items[1].slug}`}>
           Compare Top Players →
         </a>
       )}
@@ -80,24 +90,49 @@ const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
   {seasons.length > 0 && activeSquad && (
     <section class="card">
       <div class="section-header">
-        <h2>Year-by-Year Squads — {activeSquad.competitionShortName} {activeSquad.seasonLabel}</h2>
+        <h2>Year-by-Year Squads — {activeSquad.competitionName} {activeSquad.seasonLabel}</h2>
         <a href={`/competitions/${activeSquad.competitionSlug}/${slugifySegment(activeSquad.seasonLabel)}`}>
           Full {activeSquad.seasonLabel} Season Scorecard →
         </a>
       </div>
-      <div class="badge-row" style="margin-bottom: 1rem;">
+      <div class="badge-row" style="margin-bottom: 0.9rem;">
         {seasons.slice(0, 24).map((sq) => {
-          const isSelected = sq.seasonLabel === activeSquad.seasonLabel && sq.competitionSlug === activeSquad.competitionSlug;
+          const isSelected =
+            sq.seasonLabel === activeSquad.seasonLabel &&
+            sq.competitionSlug === activeSquad.competitionSlug;
           return (
             <a
               class={`badge ${isSelected ? 'badge-crimson' : 'badge-slate'}`}
-              href={`/teams/${team.slug}?season=${encodeURIComponent(sq.seasonLabel)}`}
+              href={`/teams/${team.slug}?comp=${encodeURIComponent(sq.competitionSlug)}&season=${encodeURIComponent(sq.seasonLabel)}`}
             >
               {sq.competitionShortName} {sq.seasonLabel} ({sq.players.length})
             </a>
           );
         })}
       </div>
+
+      {seasons.length > 24 && (
+        <details style="margin-bottom: 1rem;">
+          <summary style="cursor: pointer; font-weight: 600; color: var(--green); font-size: 0.875rem;">
+            Browse all {seasons.length} competition-season squads
+          </summary>
+          <div class="badge-row" style="margin-top: 0.65rem;">
+            {seasons.slice(24).map((sq) => {
+              const isSelected =
+                sq.seasonLabel === activeSquad.seasonLabel &&
+                sq.competitionSlug === activeSquad.competitionSlug;
+              return (
+                <a
+                  class={`badge ${isSelected ? 'badge-crimson' : 'badge-slate'}`}
+                  href={`/teams/${team.slug}?comp=${encodeURIComponent(sq.competitionSlug)}&season=${encodeURIComponent(sq.seasonLabel)}`}
+                >
+                  {sq.competitionShortName} {sq.seasonLabel} ({sq.players.length})
+                </a>
+              );
+            })}
+          </div>
+        </details>
+      )}
 
       <div class="table-wrap">
         <table class="data-table responsive-table">
@@ -131,34 +166,49 @@ const jsonLd = buildTeamJsonLd(siteUrl, team, '/teams');
   )}
 
   <section class="card">
-    <h2 style="margin-top: 0;">All-Time Roster Alumni &amp; Where Their Talent Goes ({alumni.length})</h2>
-    {alumni.length === 0 ? (
+    <h2 style="margin-top: 0;">
+      All-Time Roster Alumni &amp; Where Their Talent Goes ({formatNumber(alumni.total)})
+    </h2>
+    {alumni.total === 0 ? (
       <p class="muted">No verified player stints recorded for this team yet.</p>
     ) : (
-      <div class="table-wrap">
-        <table class="data-table responsive-table">
-          <thead>
-            <tr>
-              <th>Player</th>
-              <th>Nation</th>
-              <th>Role</th>
-              <th class="num">Test / ODI / T20I</th>
-              <th class="num">Franchise T20</th>
-            </tr>
-          </thead>
-          <tbody>
-            {alumni.map((p) => (
+      <>
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
               <tr>
-                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                <td data-label="Nation">{p.nationality}</td>
-                <td data-label="Role">{formatRoleLabel(p.role)}</td>
-                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
-                <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                <th>Player</th>
+                <th>Nation</th>
+                <th>Role</th>
+                <th class="num">Test / ODI / T20I</th>
+                <th class="num">Franchise T20</th>
+                <th class="num">All-Format Mat</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {alumni.items.map((p) => (
+                <tr>
+                  <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                  <td data-label="Nation">{p.nationality}</td>
+                  <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                  <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                  <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                  <td class="num" data-label="All-Format Mat"><strong>{formatNumber(p.totalMatches)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pagination
+          basePath={`/teams/${team.slug}`}
+          page={alumni.page}
+          totalPages={alumni.totalPages}
+          total={alumni.total}
+          pageSize={alumni.pageSize}
+          params={pageParams}
+          itemLabel="alumni"
+        />
+      </>
     )}
   </section>
 </BaseLayout>

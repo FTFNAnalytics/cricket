@@ -3,8 +3,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import Badge from '../components/Badge.astro';
 ---
 <BaseLayout
-  title="Data Sources & Cricsheet CC-BY Attribution"
-  description="Open and permitted cricket data sources powering The Long Road: Cricket, including Cricsheet.org (CC-BY 4.0), Wikidata (CC0), and official national board archives."
+  title="Data Sources & Open Attribution (Cricsheet, Wikidata & Wikipedia)"
+  description="Open and permitted cricket data sources powering The Long Road: Cricket, including Cricsheet.org (CC-BY 4.0), Wikidata (CC0), Wikimedia/Wikipedia (CC-BY-SA 4.0), and official national board archives."
   canonicalPath="/data-sources"
 >
   <article class="card">
@@ -26,25 +26,46 @@ import Badge from '../components/Badge.astro';
           <tr>
             <td data-label="Source"><strong><a href="https://cricsheet.org">Cricsheet.org</a></strong></td>
             <td data-label="License"><Badge variant="green">CC-BY 4.0 · Attribution Required</Badge></td>
-            <td data-label="Role">Primary match &amp; people backbone: <code>people.csv</code> (8-char hex identifiers + cross-keys) and ball-by-ball JSON bundles for Tests, ODIs, T20Is, IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, ILT20, MLC, T20 Blast, Super Smash, BPL, LPL, Sheffield Shield, County Championship, Plunket Shield, and SMAT.</td>
+            <td data-label="Role">
+              Primary ball-by-ball match &amp; people backbone: <code>people.csv</code> (8-char hex identifiers + cross-keys <code>key_cricinfo</code>, <code>key_cricketarchive</code>, <code>key_cricbuzz</code>, <code>key_pulse</code>, <code>key_bcci</code>, <code>key_nvplay</code>), <code>names.csv</code> aliases, <code>venues.csv</code>, 20-key <code>advanced_stats</code> JSONB, and deduplicated match bundles across Tests, ODIs, T20Is, IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, ILT20, MLC, T20 Blast, Super Smash, BPL, LPL, Sheffield Shield, County Championship, Plunket Shield, SMAT, and Associate international tournaments.
+            </td>
           </tr>
           <tr>
             <td data-label="Source"><strong><a href="https://www.wikidata.org">Wikidata</a></strong></td>
             <td data-label="License"><Badge variant="slate">CC0 1.0 Public Domain</Badge></td>
-            <td data-label="Role">High-precision biographical enrichment joined directly via Cricsheet’s <code>key_wikidata</code> (birth date, birthplace, batting/bowling hand, origin clubs, and schools).</td>
+            <td data-label="Role">
+              Global professional cricketer registry expansion (<code>P2697</code> ESPNcricinfo / <code>P2698</code> CricketArchive), biographical metadata (<code>P21</code> gender, <code>P569</code> DOB, <code>P19</code>/<code>P131</code> birthplace), cricket nationality (<code>P1532</code>/<code>P27</code>), schools &amp; universities (<code>P69</code>), domestic/county/grade clubs (<code>P54</code>), honors (<code>P166</code>), and deterministic <code>enwiki</code> sitelinks.
+            </td>
+          </tr>
+          <tr>
+            <td data-label="Source"><strong><a href="https://en.wikipedia.org">Wikimedia / English Wikipedia</a></strong></td>
+            <td data-label="License"><Badge variant="gold">CC-BY-SA 4.0 · Attribution Required</Badge></td>
+            <td data-label="Role">
+              Deterministic <code>QID → enwiki</code> sitelink enrichment via the Wikimedia Action API: canonical <code>&#123;&#123;Infobox cricketer&#125;&#125;</code> batting hand, 12-value bowling style, playing role, <code>roster_only</code> domestic timelines, strictly separated historical <code>player_career_totals</code> career archives (with <code>source_url</code> &amp; <code>as_of_date</code>), and official Test/ODI/T20I cap numbers (Men’s &amp; Women’s, Full Members &amp; Associates).
+            </td>
           </tr>
           <tr>
             <td data-label="Source"><strong>ICC &amp; National Boards (BCCI, CA, ECB, NZC, CSA, PCB, CWI)</strong></td>
-            <td data-label="License"><Badge variant="gold">Official Public Archives</Badge></td>
-            <td data-label="Role">U19 World Cup squads (1998–present), Ranji Trophy, CSA 4-Day Series, Australian Premier/Grade Cricket, and Associate Nation pathway metadata.</td>
+            <td data-label="License"><Badge variant="info">Official Public Archives</Badge></td>
+            <td data-label="Role">
+              U19 World Cup squads (Men’s 1998–2026 &amp; Women’s 2023–2025), Ranji Trophy, CSA 4-Day Series, Australian Premier/Grade Cricket, and Associate Nation pathway governance metadata.
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <h2>Required Cricsheet CC-BY Attribution</h2>
-    <p>
-      Ball-by-ball and match aggregate statistics displayed on this site incorporate openly licensed data provided by <a href="https://cricsheet.org">Cricsheet</a> under the Creative Commons Attribution 4.0 International License (CC-BY 4.0). All downloadable CSV exports include attribution headers.
-    </p>
+    <h2>Required Open Data Attribution</h2>
+    <ul>
+      <li>
+        <strong>Cricsheet (CC-BY 4.0):</strong> Ball-by-ball and match aggregate statistics displayed on this site incorporate openly licensed data provided by <a href="https://cricsheet.org">Cricsheet.org</a> under the Creative Commons Attribution 4.0 International License (CC-BY 4.0).
+      </li>
+      <li>
+        <strong>Wikidata (CC0 1.0):</strong> Structured entity identifiers, schools, clubs, and biographical statements are derived from <a href="https://www.wikidata.org">Wikidata</a> under the CC0 1.0 Universal Public Domain Dedication.
+      </li>
+      <li>
+        <strong>Wikipedia / Wikimedia Contributors (CC-BY-SA 4.0):</strong> Historical career-level archive tables (<code>player_career_totals</code>), playing styles, and official cap lists incorporate text and structured infobox data from <a href="https://en.wikipedia.org">English Wikipedia</a> contributors licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA 4.0</a>. Every career archive row links directly back to its source article URL.
+      </li>
+    </ul>
   </article>
 </BaseLayout>

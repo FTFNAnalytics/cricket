@@ -2,7 +2,8 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Badge from '../components/Badge.astro';
 import { getRepository } from '../lib/db';
-import { formatNumber, formatRoleLabel } from '../lib/format';
+import { formatDecimal, formatNumber, formatRoleLabel } from '../lib/format';
+import { resolveNationFilter } from '../lib/repository';
 import { getSiteUrl } from '../lib/seo';
 import type { LeaderboardEra, LeaderboardFormat, LeaderboardMetric } from '../lib/types';
 
@@ -21,13 +22,24 @@ const validFormats: LeaderboardFormat[] = [
   'county',
   'shield',
 ];
-const validMetrics: LeaderboardMetric[] = ['runs', 'wickets', 'matches', 'dismissals'];
+const validMetrics: LeaderboardMetric[] = [
+  'runs',
+  'batting_avg',
+  'hundreds',
+  'fifties',
+  'wickets',
+  'bowling_avg',
+  'five_wickets',
+  'matches',
+  'dismissals',
+];
 const validEras: LeaderboardEra[] = ['all', '2020s', '2010s', '2000s', 'pre2000'];
 
 const rawFormat = Astro.url.searchParams.get('format') || 'all';
 const rawMetric = Astro.url.searchParams.get('metric') || 'runs';
 const rawGender = Astro.url.searchParams.get('gender') || 'all';
 const rawEra = Astro.url.searchParams.get('era') || 'all';
+const nation = (Astro.url.searchParams.get('nation') || '').trim().toUpperCase();
 
 const format: LeaderboardFormat = validFormats.includes(rawFormat as LeaderboardFormat)
   ? (rawFormat as LeaderboardFormat)
@@ -41,7 +53,15 @@ const era: LeaderboardEra = validEras.includes(rawEra as LeaderboardEra) ? (rawE
 const hasFilters = Astro.url.searchParams.toString().length > 0;
 
 const repo = getRepository();
-const entries = await repo.getLeaderboard({ format, metric, gender, era, limit: 100 });
+const [entries, nationDir, siteStats] = await Promise.all([
+  repo.getLeaderboard({ format, metric, gender, era, nation: nation || undefined, limit: 100 }),
+  repo.listNationDirectory(),
+  repo.getSiteStats(),
+]);
+
+const activeNations = nationDir.filter((n) => n.playerCount > 0);
+const selectedNationCode = nation ? resolveNationFilter(nation, nationDir).code : '';
+const isSeedBackend = siteStats.dataBackend === 'seed';
 
 const formatLabels: Record<LeaderboardFormat, string> = {
   all: 'All Tracked Formats',
@@ -61,7 +81,12 @@ const formatLabels: Record<LeaderboardFormat, string> = {
 
 const metricLabels: Record<LeaderboardMetric, string> = {
   runs: 'Runs Scored',
+  batting_avg: 'Batting Average (Highest · min qual.)',
+  hundreds: 'Centuries (100s)',
+  fifties: 'Half-Centuries (50s)',
   wickets: 'Wickets Taken',
+  bowling_avg: 'Bowling Average (Lowest · min qual.)',
+  five_wickets: '5-Wicket Hauls (5w)',
   matches: 'Matches Played',
   dismissals: 'Fielding & Keeping Dismissals',
 };
@@ -84,7 +109,7 @@ const jsonLd = {
 ---
 <BaseLayout
   title={`Cricket Leaderboards — ${formatLabels[format]} ${metricLabels[metric]}`}
-  description="Evidence-backed all-time and era-filtered cricket leaderboards for runs, wickets, matches, and dismissals across Test, ODI, T20I, IPL, WPL, BBL, County Championship, and Sheffield Shield."
+  description="Evidence-backed all-time, era-filtered, and nation-filtered cricket leaderboards for runs, batting averages, centuries, wickets, bowling averages, 5-wicket hauls, matches, and dismissals across all 7 formats."
   canonicalPath="/leaderboards"
   noindex={hasFilters}
   jsonLd={jsonLd}
@@ -94,17 +119,18 @@ const jsonLd = {
   </nav>
 
   <section class="hero">
-    <div class="hero-eyebrow">Verified Cricsheet Totals · Multi-Format · Era-Filterable</div>
+    <div class="hero-eyebrow">Verified Cricsheet Totals · All 7 Formats · Era &amp; Nation Filterable</div>
     <h1>All-Time &amp; Format Leaderboards</h1>
     <p>
-      Rank men’s and women’s cricketers by verified runs, wickets, caps, and dismissals across international formats, flagship T20 franchises, and First-Class domestic circuits. Zero extrapolated estimates — every total is summed directly from indexed match sheets.
+      Rank men’s and women’s cricketers by verified runs, batting average, centuries, half-centuries, wickets, bowling average, 5-wicket hauls, caps, and dismissals across international formats, flagship T20 franchises, and First-Class domestic circuits. Zero extrapolated estimates — every total is summed directly from indexed ball-by-ball season records.
     </p>
     <div class="badge-row">
       <Badge variant="gold">{formatLabels[format]}</Badge>
       <Badge variant="crimson">{metricLabels[metric]}</Badge>
       <Badge variant="green">{eraLabels[era]}</Badge>
+      {nation && <Badge variant="info">Nation: {selectedNationCode || nation}</Badge>}
       {entries.length >= 2 && (
-        <a class="badge badge-slate" href={`/compare?p1=${entries[0].slug}&p2=${entries[1].slug}`}>
+        <a class="badge badge-slate" href={`/compare?a=${entries[0].slug}&b=${entries[1].slug}`}>
           Compare #1 vs #2 →
         </a>
       )}
@@ -128,6 +154,14 @@ const jsonLd = {
         <option value="men" selected={gender === 'men'}>Men’s Cricket</option>
         <option value="women" selected={gender === 'women'}>Women’s Cricket</option>
       </select>
+      <select name="nation" aria-label="Filter by nation">
+        <option value="">All Nations</option>
+        {activeNations.map((n) => (
+          <option value={n.code} selected={selectedNationCode === n.code}>
+            {n.name} ({n.code})
+          </option>
+        ))}
+      </select>
       <select name="era" aria-label="Filter by era">
         {validEras.map((e) => (
           <option value={e} selected={e === era}>{eraLabels[e]}</option>
@@ -138,13 +172,14 @@ const jsonLd = {
 
     <div class="badge-row" style="margin-top: 0.9rem;">
       <a class="badge badge-green" href="/leaderboards?format=test&metric=runs">Test Runs</a>
+      <a class="badge badge-green" href="/leaderboards?format=test&metric=batting_avg">Test Batting Avg</a>
       <a class="badge badge-green" href="/leaderboards?format=test&metric=wickets">Test Wickets</a>
-      <a class="badge badge-gold" href="/leaderboards?format=odi&metric=runs">ODI Runs</a>
-      <a class="badge badge-gold" href="/leaderboards?format=t20i&metric=runs">T20I Runs</a>
+      <a class="badge badge-green" href="/leaderboards?format=test&metric=bowling_avg">Test Bowling Avg</a>
+      <a class="badge badge-gold" href="/leaderboards?format=odi&metric=hundreds">ODI Centuries (100s)</a>
+      <a class="badge badge-gold" href="/leaderboards?format=test&metric=five_wickets">Test 5w Hauls</a>
       <a class="badge badge-crimson" href="/leaderboards?format=ipl&metric=runs">IPL Runs</a>
-      <a class="badge badge-crimson" href="/leaderboards?format=ipl&metric=wickets">IPL Wickets</a>
       <a class="badge badge-crimson" href="/leaderboards?format=wpl&metric=runs&gender=women">WPL Leaders</a>
-      <a class="badge badge-slate" href="/leaderboards?format=franchise_t20&metric=wickets">Franchise T20 Wickets</a>
+      <a class="badge badge-crimson" href="/leaderboards?format=t20i&metric=runs&gender=women">Women’s T20I Runs</a>
       <a class="badge badge-slate" href="/leaderboards?format=county&metric=runs">County Championship</a>
     </div>
   </section>
@@ -152,10 +187,26 @@ const jsonLd = {
   <section class="card">
     <div class="section-header">
       <h2>Top {entries.length} · {formatLabels[format]} ({metricLabels[metric]})</h2>
-      <a href="/roles">Browse by Batting &amp; Bowling Role →</a>
+      <div class="badge-row">
+        {metric === 'batting_avg' && (
+          <Badge variant="gold">
+            {isSeedBackend
+              ? 'Qualified: min 5 inns/matches & 100 runs (higher is better)'
+              : 'Qualified: min 10 inns & 200 runs (higher is better)'}
+          </Badge>
+        )}
+        {metric === 'bowling_avg' && (
+          <Badge variant="gold">
+            {isSeedBackend
+              ? 'Qualified: min 5 wickets (lower is better)'
+              : 'Qualified: min 10 wickets (lower is better)'}
+          </Badge>
+        )}
+        <a href="/roles">Browse by Batting &amp; Bowling Role →</a>
+      </div>
     </div>
     {entries.length === 0 ? (
-      <p class="muted">No tracked stints match this exact combination of format, gender, and era.</p>
+      <p class="muted">No tracked ball-by-ball stints match this exact combination of format, metric qualification, gender, nation, and era.</p>
     ) : (
       <div class="table-wrap">
         <table class="data-table responsive-table">
@@ -167,8 +218,12 @@ const jsonLd = {
               <th>Span</th>
               <th class="num">Mat</th>
               <th class="num">Runs</th>
+              <th class="num">Bat Avg</th>
+              <th class="num">100s/50s</th>
               <th class="num">Wkts</th>
-              <th class="num">Dismissals</th>
+              <th class="num">Bowl Avg</th>
+              <th class="num">5w</th>
+              <th class="num">Dis</th>
               <th>Tier</th>
             </tr>
           </thead>
@@ -190,14 +245,32 @@ const jsonLd = {
                   )}
                 </td>
                 <td data-label="Span">{e.firstYear && e.lastYear ? `${e.firstYear}–${e.lastYear}` : '—'}</td>
-                <td class="num" data-label="Mat">{formatNumber(e.matches)}</td>
+                <td class="num" data-label="Mat">
+                  {metric === 'matches' ? <strong>{formatNumber(e.matches)}</strong> : formatNumber(e.matches)}
+                </td>
                 <td class="num" data-label="Runs">
                   {metric === 'runs' ? <strong>{formatNumber(e.runs)}</strong> : formatNumber(e.runs)}
+                </td>
+                <td class="num" data-label="Bat Avg">
+                  {metric === 'batting_avg' ? <strong>{formatDecimal(e.battingAvg, 2)}</strong> : formatDecimal(e.battingAvg, 2)}
+                </td>
+                <td class="num" data-label="100s/50s">
+                  {metric === 'hundreds' || metric === 'fifties' ? (
+                    <strong>{formatNumber(e.hundreds)}/{formatNumber(e.fifties)}</strong>
+                  ) : (
+                    `${formatNumber(e.hundreds)}/${formatNumber(e.fifties)}`
+                  )}
                 </td>
                 <td class="num" data-label="Wkts">
                   {metric === 'wickets' ? <strong>{formatNumber(e.wickets)}</strong> : formatNumber(e.wickets)}
                 </td>
-                <td class="num" data-label="Dismissals">
+                <td class="num" data-label="Bowl Avg">
+                  {metric === 'bowling_avg' ? <strong>{formatDecimal(e.bowlingAvg, 2)}</strong> : formatDecimal(e.bowlingAvg, 2)}
+                </td>
+                <td class="num" data-label="5w">
+                  {metric === 'five_wickets' ? <strong>{formatNumber(e.fiveWickets)}</strong> : formatNumber(e.fiveWickets)}
+                </td>
+                <td class="num" data-label="Dis">
                   {metric === 'dismissals' ? <strong>{formatNumber(e.dismissals)}</strong> : formatNumber(e.dismissals)}
                 </td>
                 <td data-label="Tier"><Badge variant="slate">Tier {e.evidenceTier}</Badge></td>

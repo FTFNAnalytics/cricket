@@ -15,6 +15,7 @@ export interface ArchetypeDefinition {
   category: ArchetypeSummary['category'];
   description: string;
   filterRule: string;
+  /** SQL predicate evaluated strictly on `mv_player_career_summary pcs` (guaranteed parity across listArchetypes & getArchetypeBySlug). */
   pgWhere: string;
   matchesSeed: (p: PlayerRecord) => boolean;
 }
@@ -27,7 +28,7 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     description:
       'Glovework specialists who anchor both Test lineups and T20 franchise middle orders with keeping dismissals and batting impact.',
     filterRule: 'role = wicketkeeper',
-    pgWhere: `p.role = 'wicketkeeper'`,
+    pgWhere: `pcs.role = 'wicketkeeper'`,
     matchesSeed: (p) => p.role === 'wicketkeeper',
   },
   {
@@ -37,7 +38,7 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     description:
       'Top- and middle-order run-accumulators across red-ball First-Class cricket, ODI anchors, and T20 power-hitters.',
     filterRule: 'role = batter',
-    pgWhere: `p.role = 'batter'`,
+    pgWhere: `pcs.role = 'batter'`,
     matchesSeed: (p) => p.role === 'batter',
   },
   {
@@ -47,7 +48,7 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     description:
       'Frontline strike bowlers across pace, swing, and spin who headline Test attacks and franchise bowling units.',
     filterRule: 'role = bowler',
-    pgWhere: `p.role = 'bowler'`,
+    pgWhere: `pcs.role = 'bowler'`,
     matchesSeed: (p) => p.role === 'bowler',
   },
   {
@@ -57,7 +58,7 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     description:
       'Cricketers contributing with both bat and ball across international and domestic pathways — the highest-value profile in global T20 auctions.',
     filterRule: 'role = all_rounder',
-    pgWhere: `p.role = 'all_rounder'`,
+    pgWhere: `pcs.role = 'all_rounder'`,
     matchesSeed: (p) => p.role === 'all_rounder',
   },
   {
@@ -65,9 +66,9 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     name: 'Verified Dual-Threat All-Rounders (500+ Runs & 50+ Wkts)',
     category: 'Format DNA',
     description:
-      'Performance-verified all-rounders with at least 500 career runs and 50 career wickets across tracked Cricsheet matches.',
-    filterRule: 'career runs >= 500 AND career wickets >= 50',
-    pgWhere: `(pcs.test_runs + pcs.odi_runs + pcs.t20i_runs + pcs.franchise_t20_runs) >= 500 AND (pcs.test_wickets + pcs.odi_wickets + pcs.t20i_wickets + pcs.franchise_t20_wickets) >= 50`,
+      'Performance-verified all-rounders with at least 500 career runs and 50 career wickets across all tracked formats.',
+    filterRule: 'all-format career runs >= 500 AND career wickets >= 50',
+    pgWhere: `pcs.total_runs >= 500 AND pcs.total_wickets >= 50`,
     matchesSeed: (p) => {
       const runs = p.stints.reduce((s, x) => s + (x.runs ?? 0), 0);
       const wkts = p.stints.reduce((s, x) => s + (x.wickets ?? 0), 0);
@@ -81,7 +82,7 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     description:
       'Cricketers whose careers are anchored in Test cricket, Ranji Trophy, Sheffield Shield, and County Championship with zero Franchise T20 appearances.',
     filterRule: 'test/first_class stints > 0 AND franchise_t20_matches = 0',
-    pgWhere: `(pcs.test_matches > 0 OR 'first_class' = ANY(pcs.formats_played)) AND pcs.franchise_t20_matches = 0`,
+    pgWhere: `(pcs.test_matches > 0 OR pcs.first_class_matches > 0 OR 'first_class' = ANY(pcs.formats_played)) AND pcs.franchise_t20_matches = 0`,
     matchesSeed: (p) =>
       p.stints.some((s) => s.format === 'test' || s.format === 'first_class') &&
       !p.stints.some((s) => s.format === 'franchise_t20'),
@@ -103,9 +104,9 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     category: 'Batting & Bowling Style',
     description:
       'Verified left-handed batters prized for disrupting bowling lines and creating right-left match-ups across all formats.',
-    filterRule: "batting_hand ILIKE '%left%'",
-    pgWhere: `p.batting_hand ILIKE '%left%'`,
-    matchesSeed: (p) => (p.battingHand ?? '').toLowerCase().includes('left'),
+    filterRule: "batting_hand ~* 'left'",
+    pgWhere: `pcs.batting_hand ~* 'left'`,
+    matchesSeed: (p) => /left/i.test(p.battingHand ?? ''),
   },
   {
     slug: 'wrist-and-leg-spinners',
@@ -113,12 +114,10 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     category: 'Batting & Bowling Style',
     description:
       'Leg-break, googly, and left-arm wrist-spin bowlers who serve as middle-overs wicket-taking weapons in global T20 and Test cricket.',
-    filterRule: "bowling_style ILIKE '%legbreak%' OR '%wrist%' OR '%chinaman%'",
-    pgWhere: `(p.bowling_style ILIKE '%legbreak%' OR p.bowling_style ILIKE '%wrist%' OR p.bowling_style ILIKE '%chinaman%')`,
-    matchesSeed: (p) => {
-      const style = (p.bowlingStyle ?? '').toLowerCase();
-      return style.includes('legbreak') || style.includes('wrist') || style.includes('chinaman');
-    },
+    filterRule: "bowling_style ~* '(leg[\\s-]*break|wrist[\\s-]*spin|googly|chinaman)'",
+    pgWhere: `pcs.bowling_style ~* '(leg[\\s-]*break|wrist[\\s-]*spin|googly|chinaman)'`,
+    matchesSeed: (p) =>
+      /(leg[\s-]*break|wrist[\s-]*spin|googly|chinaman)/i.test(p.bowlingStyle ?? ''),
   },
   {
     slug: 'finger-spinners',
@@ -126,22 +125,19 @@ export const ARCHETYPE_DEFINITIONS: ArchetypeDefinition[] = [
     category: 'Batting & Bowling Style',
     description:
       'Finger-spin controllers across right-arm offbreak and slow left-arm orthodox bowling styles.',
-    filterRule: "bowling_style ILIKE '%offbreak%' OR '%orthodox%'",
-    pgWhere: `(p.bowling_style ILIKE '%offbreak%' OR p.bowling_style ILIKE '%orthodox%')`,
-    matchesSeed: (p) => {
-      const style = (p.bowlingStyle ?? '').toLowerCase();
-      return style.includes('offbreak') || style.includes('orthodox');
-    },
+    filterRule: "bowling_style ~* '(off[\\s-]*break|orthodox)'",
+    pgWhere: `pcs.bowling_style ~* '(off[\\s-]*break|orthodox)'`,
+    matchesSeed: (p) => /(off[\s-]*break|orthodox)/i.test(p.bowlingStyle ?? ''),
   },
   {
     slug: 'express-pace-bowlers',
     name: 'Fast & Fast-Medium Pace Bowlers',
     category: 'Batting & Bowling Style',
     description:
-      'Right-arm and left-arm fast and fast-medium seamers generating new-ball movement and death-overs pace.',
-    filterRule: "bowling_style ILIKE '%fast%'",
-    pgWhere: `p.bowling_style ILIKE '%fast%'`,
-    matchesSeed: (p) => (p.bowlingStyle ?? '').toLowerCase().includes('fast'),
+      'Right-arm and left-arm fast, fast-medium, and medium-fast seamers generating new-ball movement and death-overs pace.',
+    filterRule: "bowling_style ~* '(^|[\\s-])fast($|[\\s-])'",
+    pgWhere: `pcs.bowling_style ~* '(^|[\\s-])fast($|[\\s-])'`,
+    matchesSeed: (p) => /(^|[\s-])fast($|[\s-])/i.test(p.bowlingStyle ?? ''),
   },
 ];
 

@@ -6,11 +6,11 @@ import { buildHomeJsonLd, getSiteName, getSiteUrl } from '../lib/seo';
 import { formatCoverageLabel, formatNumber, formatRoleLabel } from '../lib/format';
 
 const repo = getRepository();
-const [stats, pathways, globetrotters, associates, cohorts, competitions, feeders] = await Promise.all([
+const [stats, pathways, globetrottersPage, associates, cohorts, competitions, feeders] = await Promise.all([
   repo.getSiteStats(),
   repo.listPathways(),
-  repo.getGlobetrotters(4),
-  repo.getAssociateBreakthroughs(),
+  repo.getGlobetrotters({ minLeagues: 4, page: 1, pageSize: 6 }),
+  repo.getAssociateBreakthroughs({ page: 1, pageSize: 6 }),
   repo.listU19Cohorts(),
   repo.listCompetitions(),
   repo.getFeederRankings(),
@@ -52,7 +52,9 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <div class="stat-card">
       <div class="stat-label">Verified Profiles</div>
       <div class="stat-value">{formatNumber(stats.indexablePlayers)}</div>
-      <div class="stat-sub">Anchored to Cricsheet IDs · Backend: {stats.dataBackend}</div>
+      <div class="stat-sub">
+        Cricsheet, Wikidata &amp; Wikimedia verified · {formatNumber(stats.totalPlayers)} registry ({stats.dataBackend})
+      </div>
     </div>
     <div class="stat-card crimson">
       <div class="stat-label">All-Format Internationals</div>
@@ -67,14 +69,14 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <div class="stat-card">
       <div class="stat-label">Associate Breakthroughs</div>
       <div class="stat-value">{formatNumber(stats.associateCount)}</div>
-      <div class="stat-sub"><a href="/associates">Nepal, USA, NED, NAM, SIN, AFG →</a></div>
+      <div class="stat-sub"><a href="/associates">Nepal, USA, NED, NAM, SCO, UAE &amp; more →</a></div>
     </div>
   </section>
 
   <section class="card">
     <div class="section-header">
       <h2>The Global Cricket Pyramid</h2>
-      <a href="/competitions">Explore all {stats.totalCompetitions} competitions →</a>
+      <a href="/competitions">Explore all {formatNumber(stats.totalCompetitions)} competitions ({formatNumber(stats.totalCompetitionSeasons)} seasons) →</a>
     </div>
     <div class="grid-3">
       <div class="card-alt" style="margin-bottom: 0;">
@@ -114,7 +116,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <a class="card-alt" href="/leaderboards" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="crimson">All-Time &amp; Era</Badge>
       <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Format Leaderboards</h3>
-      <p class="muted" style="margin: 0; font-size: 0.875rem;">Test, ODI, T20I, IPL, WPL &amp; County runs, wickets &amp; caps →</p>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">Runs, averages, 100s, wickets &amp; 5w across all 7 formats &amp; nations →</p>
     </a>
     <a class="card-alt" href="/womens-cricket" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="crimson">Women’s Game</Badge>
@@ -124,7 +126,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <a class="card-alt" href="/cities" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="green">Cricket Geography</Badge>
       <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Birthplace Cities</h3>
-      <p class="muted" style="margin: 0; font-size: 0.875rem;">1,500+ verified birth cities from Mumbai &amp; Sydney to Lahore &amp; London →</p>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">{formatNumber(stats.totalCities)} verified birth cities from Mumbai &amp; Sydney to Lahore &amp; London →</p>
     </a>
     <a class="card-alt" href="/roles" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="gold">Tactical Craft</Badge>
@@ -137,22 +139,22 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <a class="card-alt" href="/schools" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="green">Grassroots</Badge>
       <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Schools &amp; Universities</h3>
-      <p class="muted" style="margin: 0; font-size: 0.875rem;">850+ cricket schools &amp; universities mapped to international alumni →</p>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">{formatNumber(stats.totalSchools)} cricket schools &amp; universities mapped to international alumni →</p>
     </a>
     <a class="card-alt" href="/honors" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="gold">Roll of Honour</Badge>
       <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Honors &amp; Champions</h3>
-      <p class="muted" style="margin: 0; font-size: 0.875rem;">World Cup winners, IPL/WPL champions, Wisden &amp; ICC Hall of Fame →</p>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">{formatNumber(stats.totalHonors)} verified caps, World Cups, IPL/WPL titles, Wisden &amp; HoF →</p>
     </a>
     <a class="card-alt" href="/nations" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="slate">Global Atlas</Badge>
-      <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">120+ ICC Nations</h3>
-      <p class="muted" style="margin: 0; font-size: 0.875rem;">Full Members &amp; Associate pathways, domestic pyramids &amp; coverage ledger →</p>
+      <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">{formatNumber(stats.totalNations)} ICC Nations</h3>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">12 Full Members &amp; global Associate pathways, domestic pyramids &amp; coverage →</p>
     </a>
     <a class="card-alt" href="/compare" style="margin-bottom: 0; text-decoration: none; display: block;">
       <Badge variant="gold">Head-to-Head</Badge>
       <h3 style="margin: 0.5rem 0 0.25rem; color: var(--ink);">Compare Players</h3>
-      <p class="muted" style="margin: 0; font-size: 0.875rem;">Visual stat bars, shared teammate stints &amp; 1200×630 share cards →</p>
+      <p class="muted" style="margin: 0; font-size: 0.875rem;">Typeahead picker, all-7-format bars, career archives &amp; share cards →</p>
     </a>
   </section>
 
@@ -177,7 +179,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
                 <td data-label="Pipeline">
                   <a href={`/pathways/${pw.slug}`}><strong>{pw.fromName} → {pw.toName}</strong></a>
                 </td>
-                <td class="num" data-label="Graduates">{pw.graduates.length}</td>
+                <td class="num" data-label="Graduates">{formatNumber(pw.totalGraduates)}</td>
                 <td class="num" data-label="Avg Step-Up">{pw.avgYearsToStepUp} yrs</td>
               </tr>
             ))}
@@ -205,11 +207,14 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
             {cohorts.slice(0, 8).map((c) => (
               <tr>
                 <td data-label="Cohort">
-                  <a href={`/world-cup/u19/${c.year}`}><strong>{c.year} U19 WC</strong></a> ({c.hostCountry})
+                  <a href={`/world-cup/u19/${c.year}?gender=${c.gender}`}>
+                    <strong>{c.year} {c.gender === 'women' ? 'Women’s ' : ''}U19 WC</strong>
+                  </a>{' '}
+                  ({c.hostCountry})
                 </td>
                 <td data-label="Winner">{c.winner}</td>
-                <td class="num" data-label="Test Caps">{c.testDebuts}</td>
-                <td class="num" data-label="IPL/WPL">{c.iplWplGraduates}</td>
+                <td class="num" data-label="Test Caps">{formatNumber(c.testDebuts)}</td>
+                <td class="num" data-label="IPL/WPL">{formatNumber(c.iplWplGraduates)}</td>
               </tr>
             ))}
           </tbody>
@@ -222,7 +227,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <div class="card">
       <div class="section-header">
         <h2>Global T20 Franchise Passport</h2>
-        <a href="/globetrotters">Full leaderboard →</a>
+        <a href="/globetrotters">Full leaderboard ({formatNumber(globetrottersPage.total)}) →</a>
       </div>
       <div class="table-wrap">
         <table class="data-table responsive-table">
@@ -235,7 +240,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
             </tr>
           </thead>
           <tbody>
-            {globetrotters.slice(0, 6).map((p) => (
+            {globetrottersPage.items.slice(0, 6).map((p) => (
               <tr>
                 <td data-label="Player">
                   <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
@@ -258,7 +263,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
     <div class="card">
       <div class="section-header">
         <h2>Associate Nations Breakthroughs</h2>
-        <a href="/associates">Associate hub →</a>
+        <a href="/associates">Associate hub ({formatNumber(associates.players.total)}) →</a>
       </div>
       <div class="table-wrap">
         <table class="data-table responsive-table">
@@ -270,7 +275,7 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
             </tr>
           </thead>
           <tbody>
-            {associates.players.slice(0, 6).map((p) => (
+            {associates.players.items.slice(0, 6).map((p) => (
               <tr>
                 <td data-label="Player">
                   <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
@@ -295,12 +300,12 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
         <div class="card-alt" style="margin-bottom: 0;">
           <Badge variant="green">{entry.team.country}</Badge>
           <h3 style="margin: 0.5rem 0 0.25rem;">
-            <a href={entry.team.teamType === 'grade_club' || entry.team.teamType === 'school' || entry.team.teamType === 'academy' ? `/clubs/${entry.team.slug}` : `/teams/${entry.team.slug}`}>
+            <a href={entry.team.teamType === 'grade_club' || entry.team.teamType === 'school' || entry.team.teamType === 'university' || entry.team.teamType === 'academy' ? `/clubs/${entry.team.slug}` : `/teams/${entry.team.slug}`}>
               {entry.team.name}
             </a>
           </h3>
           <p class="muted" style="margin: 0 0 0.5rem; font-size: 0.875rem;">
-            {entry.internationalGraduates} Internationals · {entry.testGraduates} Test Caps · {entry.franchiseGraduates} Franchise Pros
+            {formatNumber(entry.internationalGraduates)} Internationals · {formatNumber(entry.testGraduates)} Test Caps · {formatNumber(entry.franchiseGraduates)} Franchise Pros
           </p>
           <div class="badge-row">
             {entry.notableAlumni.slice(0, 3).map((a) => (
@@ -313,6 +318,6 @@ const tier2Domestic = competitions.filter((c) => c.tierLevel === 2);
   </section>
 
   <section class="notice">
-    <strong>Zero Fabricated Totals · Explicit Coverage Guardrail:</strong> Every competition-season displays its verified <code>coverage_status</code> ({formatCoverageLabel('full_stats')}, {formatCoverageLabel('matchday_sheets')}, {formatCoverageLabel('roster_only')}, or {formatCoverageLabel('planned')}) grounded in Cricsheet CC-BY open match data and official board archives. Need a primer on formats? Read the <a href="/glossary">Cricket Pathway Glossary</a> or <a href="/methodology">Methodology</a>.
+    <strong>Zero Fabricated Totals · Explicit Coverage Guardrail:</strong> Every competition-season displays its verified <code>coverage_status</code> ({formatCoverageLabel('full_stats')}, {formatCoverageLabel('matchday_sheets')}, {formatCoverageLabel('roster_only')}, or {formatCoverageLabel('planned')}) grounded in <a href="https://cricsheet.org">Cricsheet.org</a> (CC-BY 4.0), Wikidata (CC0), Wikipedia (CC-BY-SA 4.0) verified career archives (<code>player_career_totals</code>, strictly separated from season sums), and official board archives. Need a primer on formats? Read the <a href="/glossary">Cricket Pathway Glossary</a> or <a href="/methodology">Methodology</a>.
   </section>
 </BaseLayout>

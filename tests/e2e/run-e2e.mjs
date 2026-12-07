@@ -38,7 +38,7 @@ Options:
 Exit Codes:
   0  All executed tests passed (or --help / --list succeeded)
   1  One or more executed tests failed
-  2  Invalid CLI usage, missing dist/server/entry.mjs, unimplemented tier, 0 matches, or infra startup failure
+  2  Invalid CLI usage, missing dist/server/entry.mjs, missing tier module, 0 matches, or infra startup failure
 `;
 
 function cliError(message) {
@@ -182,37 +182,45 @@ export function parseCliArgs(argv) {
   return opts;
 }
 
-async function loadTierModules(requestedTier) {
+async function loadTierModules() {
   const registry = createRegistry();
   const loadedTiers = [];
 
   for (const entry of TIER_FILES) {
     const fullPath = path.join(E2E_DIR, entry.file);
-    if (fs.existsSync(fullPath)) {
-      const mod = await import(pathToFileURL(fullPath).href);
-      const specs = mod.tests ?? mod.default;
-      if (!Array.isArray(specs)) {
-        throw Object.assign(
-          new Error(`Module tests/e2e/${entry.file} must export an array as "tests" or default`),
-          { exitCode: 2 },
-        );
-      }
-      registry.registerAll(specs);
-      loadedTiers.push(entry.tier);
-    } else if (requestedTier !== 'all' && Number(requestedTier) === entry.tier) {
+    if (!fs.existsSync(fullPath)) {
       throw Object.assign(
         new Error(
-          `Requested --tier ${entry.tier} is not implemented yet (missing tests/e2e/${entry.file})`,
+          `Missing required E2E tier module: tests/e2e/${entry.file} (Tier ${entry.tier})`,
         ),
-        { exitCode: 2 },
+        { exitCode: 2, code: 'E2E_MISSING_TIER' },
       );
     }
-  }
 
-  if (loadedTiers.length === 0) {
-    throw Object.assign(new Error('No E2E tier modules found under tests/e2e/'), {
-      exitCode: 2,
-    });
+    const mod = await import(pathToFileURL(fullPath).href);
+    const specs = mod.tests ?? mod.default;
+    if (!Array.isArray(specs) || specs.length === 0) {
+      throw Object.assign(
+        new Error(
+          `Module tests/e2e/${entry.file} must export a non-empty array as "tests" or default`,
+        ),
+        { exitCode: 2, code: 'E2E_INVALID_TIER_MODULE' },
+      );
+    }
+
+    for (const spec of specs) {
+      if (spec?.tier !== entry.tier) {
+        throw Object.assign(
+          new Error(
+            `Module tests/e2e/${entry.file} contains test "${spec?.id}" with tier=${spec?.tier} (expected ${entry.tier})`,
+          ),
+          { exitCode: 2, code: 'E2E_TIER_MISMATCH' },
+        );
+      }
+    }
+
+    registry.registerAll(specs);
+    loadedTiers.push(entry.tier);
   }
 
   return { registry, loadedTiers };
@@ -242,9 +250,9 @@ export async function main(argv = process.argv.slice(2)) {
   let registry;
   let loadedTiers;
   try {
-    ({ registry, loadedTiers } = await loadTierModules(opts.tier));
+    ({ registry, loadedTiers } = await loadTierModules());
   } catch (err) {
-    console.error(`Error: ${err.message}`);
+    console.error(err.code ? `Error (${err.code}): ${err.message}` : `Error: ${err.message}`);
     return err.exitCode || 2;
   }
 
@@ -323,6 +331,7 @@ export async function main(argv = process.argv.slice(2)) {
       contextByMode.live = {
         mode: 'live',
         baseUrl: liveServer.baseUrl,
+        seedBaseUrl: null,
         siteUrl: liveServer.siteUrl,
         db,
         databaseUrl: opts.databaseUrl,
@@ -348,6 +357,9 @@ export async function main(argv = process.argv.slice(2)) {
         cli: cliLib,
         fixtures: fixturesLib,
       };
+      if (contextByMode.live) {
+        contextByMode.live.seedBaseUrl = seedServer.baseUrl;
+      }
     }
 
     const report = await executeTests({

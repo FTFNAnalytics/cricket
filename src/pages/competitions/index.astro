@@ -3,11 +3,34 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
 import { getRepository } from '../../lib/db';
 import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
-import { formatCoverageLabel, formatFormatLabel, formatNumber, formatTierBadge } from '../../lib/format';
+import {
+  formatCoverageLabel,
+  formatFormatLabel,
+  formatNumber,
+  formatTierBadge,
+  getCoverageBadgeVariant,
+} from '../../lib/format';
 
-const rawFormat = Astro.url.searchParams.get('format') ?? 'all';
-const rawGender = Astro.url.searchParams.get('gender') ?? 'all';
-const rawTier = Astro.url.searchParams.get('tier') ?? 'all';
+const validFormats = new Set([
+  'all',
+  'test',
+  'odi',
+  't20i',
+  'franchise_t20',
+  'domestic_t20',
+  'first_class',
+  'list_a',
+]);
+const validGenders = new Set(['all', 'men', 'women']);
+const validTiers = new Set(['all', '1', '2', '3', '4']);
+
+const rawFormatParam = Astro.url.searchParams.get('format') ?? 'all';
+const rawGenderParam = Astro.url.searchParams.get('gender') ?? 'all';
+const rawTierParam = Astro.url.searchParams.get('tier') ?? 'all';
+
+const rawFormat = validFormats.has(rawFormatParam) ? rawFormatParam : 'all';
+const rawGender = validGenders.has(rawGenderParam) ? rawGenderParam : 'all';
+const rawTier = validTiers.has(rawTierParam) ? rawTierParam : 'all';
 const hasFilters = rawFormat !== 'all' || rawGender !== 'all' || rawTier !== 'all';
 
 const repo = getRepository();
@@ -102,7 +125,7 @@ const jsonLd = buildItemListJsonLd(
                 <td class="num" data-label="Seasons / Matches">{c.seasons.length} / {formatNumber(totalMatches)}</td>
                 <td data-label="Latest Coverage">
                   {latest ? (
-                    <Badge variant={latest.coverageStatus === 'full_stats' ? 'green' : 'slate'}>
+                    <Badge variant={getCoverageBadgeVariant(latest.coverageStatus)}>
                       {latest.seasonLabel} · {formatCoverageLabel(latest.coverageStatus)}
                     </Badge>
                   ) : (

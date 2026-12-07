@@ -1,26 +1,83 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
+import { resolveNationFilter } from '../../lib/repository';
 import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
 import { formatNumber, formatRoleLabel } from '../../lib/format';
-import type { PlayerFilterOptions } from '../../lib/types';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
+import type { PlayerFilterOptions, PlayerRole, PlayerSortOption } from '../../lib/types';
 
-const validFormats = new Set(['all', 'all_format', 'test', 'odi', 't20i', 'franchise_t20', 'associate']);
+const validFormats = new Set([
+  'all',
+  'all_format',
+  'test',
+  'odi',
+  't20i',
+  'first_class',
+  'list_a',
+  'franchise_t20',
+  'domestic_t20',
+  'associate',
+]);
 const validGenders = new Set(['all', 'men', 'women']);
+const validRoles = new Set(['all', 'batter', 'bowler', 'all_rounder', 'wicketkeeper']);
+const validTiers = new Set(['all', 'A', 'B', 'C']);
+const validSorts = new Set(['matches', 'runs', 'wickets', 'name', 'recent']);
 
 const rawFormat = Astro.url.searchParams.get('format') ?? 'all';
 const rawGender = Astro.url.searchParams.get('gender') ?? 'all';
-const rawPage = Number(Astro.url.searchParams.get('page') ?? '1');
+const rawRole = Astro.url.searchParams.get('role') ?? 'all';
+const rawTier = Astro.url.searchParams.get('tier') ?? 'all';
+const rawSort = Astro.url.searchParams.get('sort') ?? 'matches';
+const nation = (Astro.url.searchParams.get('nation') ?? '').trim().toUpperCase();
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const page = parsePageParam(Astro.url.searchParams.get('page'));
 
 const format = (validFormats.has(rawFormat) ? rawFormat : 'all') as NonNullable<PlayerFilterOptions['format']>;
 const gender = (validGenders.has(rawGender) ? rawGender : 'all') as NonNullable<PlayerFilterOptions['gender']>;
-const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+const role = (validRoles.has(rawRole) ? rawRole : 'all') as 'all' | PlayerRole;
+const tier = (validTiers.has(rawTier) ? rawTier : 'all') as 'all' | 'A' | 'B' | 'C';
+const sort = (validSorts.has(rawSort) ? rawSort : 'matches') as PlayerSortOption;
 
-const hasFiltersOrPagination = format !== 'all' || gender !== 'all' || page > 1;
+const hasFiltersOrPagination =
+  format !== 'all' ||
+  gender !== 'all' ||
+  role !== 'all' ||
+  tier !== 'all' ||
+  sort !== 'matches' ||
+  nation.length > 0 ||
+  q.length > 0 ||
+  page > 1;
 
 const repo = getRepository();
-const result = await repo.listPlayersFiltered({ format, gender, page, pageSize: 50 });
+const [result, nationDir] = await Promise.all([
+  repo.listPlayersFiltered({
+    format,
+    gender,
+    role,
+    nation: nation || undefined,
+    tier,
+    q: q || undefined,
+    sort,
+    page,
+    pageSize: 50,
+  }),
+  repo.listNationDirectory(),
+]);
+
+const activeNations = nationDir.filter((n) => n.playerCount > 0);
+const selectedNationCode = nation ? resolveNationFilter(nation, nationDir).code : '';
+const pageParams = { format, gender, role, nation: nation || undefined, tier, q: q || undefined, sort };
+const pageDefaults = { format: 'all', gender: 'all', role: 'all', tier: 'all', sort: 'matches' };
+const prevPage = getPrevPage(result.page, result.totalPages);
+const prevPath =
+  prevPage !== undefined ? buildPaginatedUrl('/players', pageParams, prevPage, 'page', pageDefaults) : undefined;
+const nextPath =
+  result.page < result.totalPages
+    ? buildPaginatedUrl('/players', pageParams, result.page + 1, 'page', pageDefaults)
+    : undefined;
 
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildItemListJsonLd(
@@ -29,46 +86,78 @@ const jsonLd = buildItemListJsonLd(
   '/players',
   result.items.map((p) => ({ name: p.fullName, path: `/players/${p.slug}` })),
 );
-
-function buildPageUrl(targetPage: number): string {
-  const params = new URLSearchParams();
-  if (format !== 'all') params.set('format', format);
-  if (gender !== 'all') params.set('gender', gender);
-  if (targetPage > 1) params.set('page', String(targetPage));
-  const qs = params.toString();
-  return qs ? `/players?${qs}` : '/players';
-}
 ---
 <BaseLayout
   title="Players Directory — Multi-Format Cricket Pathways"
-  description="Browse verified men’s and women’s cricketers across Test, ODI, T20I, Franchise T20, domestic First-Class/List A, and Associate pathways."
+  description="Browse verified men’s and women’s cricketers across all 7 formats (Test, ODI, T20I, First-Class, List A, Franchise T20, Domestic T20) and Associate pathways."
   canonicalPath="/players"
+  prevPath={prevPath}
+  nextPath={nextPath}
   noindex={hasFiltersOrPagination}
   jsonLd={jsonLd}
 >
   <section class="card">
     <div class="section-header">
-      <h1 style="margin: 0;">Verified Cricketers Directory</h1>
+      <h1 style="margin: 0;">Verified Cricketers Directory ({formatNumber(result.total)})</h1>
       <a class="btn btn-secondary" href="/exports/players.csv">Download Players CSV</a>
     </div>
-    <p class="muted">
-      Showing <strong>{formatNumber(result.items.length)}</strong> of <strong>{formatNumber(result.total)}</strong> verified indexable profiles (Page {result.page} of {result.totalPages}). Zero-stint stub records are omitted from indexable directories.
+    <p class="muted" style="margin-top: 0;">
+      Filter across all 7 formats, gender, role, ICC nation, evidence tier, and keyword search. Unverified zero-stint/zero-archive stubs are omitted from indexable directories.
     </p>
 
     <form class="search-form" action="/players" method="get" style="max-width: 100%; margin-bottom: 1.25rem;">
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        value={q}
+        placeholder="Filter by player name or nation…"
+        aria-label="Search players by name or nation"
+      />
       <select name="format" aria-label="Filter by format">
-        <option value="all" selected={format === 'all'}>All Formats</option>
+        <option value="all" selected={format === 'all'}>All 7 Formats</option>
         <option value="all_format" selected={format === 'all_format'}>All-Format Internationals (Test+ODI+T20I)</option>
         <option value="test" selected={format === 'test'}>Test Cricketers</option>
         <option value="odi" selected={format === 'odi'}>ODI Cricketers</option>
         <option value="t20i" selected={format === 't20i'}>T20I Cricketers</option>
+        <option value="first_class" selected={format === 'first_class'}>First-Class Domestic</option>
+        <option value="list_a" selected={format === 'list_a'}>List A Domestic</option>
         <option value="franchise_t20" selected={format === 'franchise_t20'}>Franchise T20 Pros</option>
+        <option value="domestic_t20" selected={format === 'domestic_t20'}>Domestic T20</option>
         <option value="associate" selected={format === 'associate'}>Associate Breakthroughs</option>
       </select>
       <select name="gender" aria-label="Filter by gender">
         <option value="all" selected={gender === 'all'}>Men’s &amp; Women’s</option>
         <option value="men" selected={gender === 'men'}>Men’s Cricket</option>
         <option value="women" selected={gender === 'women'}>Women’s Cricket</option>
+      </select>
+      <select name="role" aria-label="Filter by role">
+        <option value="all" selected={role === 'all'}>All Roles</option>
+        <option value="batter" selected={role === 'batter'}>Batter</option>
+        <option value="bowler" selected={role === 'bowler'}>Bowler</option>
+        <option value="all_rounder" selected={role === 'all_rounder'}>All-Rounder</option>
+        <option value="wicketkeeper" selected={role === 'wicketkeeper'}>Wicketkeeper</option>
+      </select>
+      <select name="nation" aria-label="Filter by ICC nation">
+        <option value="">All Nations ({activeNations.length})</option>
+        {activeNations.map((n) => (
+          <option value={n.code} selected={selectedNationCode === n.code}>
+            {n.name} ({n.code})
+          </option>
+        ))}
+      </select>
+      <select name="tier" aria-label="Filter by evidence tier">
+        <option value="all" selected={tier === 'all'}>All Tiers (A–C)</option>
+        <option value="A" selected={tier === 'A'}>Tier A</option>
+        <option value="B" selected={tier === 'B'}>Tier B</option>
+        <option value="C" selected={tier === 'C'}>Tier C</option>
+      </select>
+      <select name="sort" aria-label="Sort players">
+        <option value="matches" selected={sort === 'matches'}>Sort: All-Format Matches</option>
+        <option value="runs" selected={sort === 'runs'}>Sort: Total Runs</option>
+        <option value="wickets" selected={sort === 'wickets'}>Sort: Total Wickets</option>
+        <option value="recent" selected={sort === 'recent'}>Sort: Most Recent</option>
+        <option value="name" selected={sort === 'name'}>Sort: Name (A–Z)</option>
       </select>
       <button class="btn btn-primary" type="submit">Apply Filters</button>
       {hasFiltersOrPagination && <a class="btn btn-secondary" href="/players">Reset</a>}
@@ -81,10 +170,10 @@ function buildPageUrl(targetPage: number): string {
             <th>Player</th>
             <th>Nation</th>
             <th>Category</th>
-            <th class="num">Test</th>
-            <th class="num">ODI</th>
-            <th class="num">T20I</th>
-            <th class="num">Franchise T20</th>
+            <th class="num">All Mat</th>
+            <th class="num">Runs / Wkts</th>
+            <th class="num">Test / ODI / T20I</th>
+            <th class="num">FC / LA / T20</th>
             <th>Tier</th>
           </tr>
         </thead>
@@ -93,6 +182,9 @@ function buildPageUrl(targetPage: number): string {
             <tr>
               <td data-label="Player">
                 <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
+                {p.totalMatches === 0 && p.hasCareerArchive && (
+                  <div style="margin-top: 0.2rem;"><Badge variant="gold">Career Archive</Badge></div>
+                )}
               </td>
               <td data-label="Nation">
                 {p.nationality}
@@ -101,31 +193,36 @@ function buildPageUrl(targetPage: number): string {
               <td data-label="Category">
                 {p.gender === 'women' ? 'Women’s' : 'Men’s'} · {formatRoleLabel(p.role)}
               </td>
-              <td class="num" data-label="Test">{formatNumber(p.testMatches)}</td>
-              <td class="num" data-label="ODI">{formatNumber(p.odiMatches)}</td>
-              <td class="num" data-label="T20I">{formatNumber(p.t20iMatches)}</td>
-              <td class="num" data-label="Franchise T20">{formatNumber(p.franchiseT20Matches)} ({p.distinctT20Leagues} Lgs)</td>
-              <td data-label="Tier"><Badge variant={p.evidenceTier === 'A' ? 'green' : 'gold'}>Tier {p.evidenceTier}</Badge></td>
+              <td class="num" data-label="All Mat"><strong>{formatNumber(p.totalMatches)}</strong></td>
+              <td class="num" data-label="Runs / Wkts">
+                {formatNumber(p.totalRuns)} / {formatNumber(p.totalWickets)}
+              </td>
+              <td class="num" data-label="Test / ODI / T20I">
+                {p.testMatches} / {p.odiMatches} / {p.t20iMatches}
+              </td>
+              <td class="num" data-label="FC / LA / T20">
+                {p.firstClassMatches} / {p.listAMatches} / {p.franchiseT20Matches + p.domesticT20Matches}
+              </td>
+              <td data-label="Tier">
+                <Badge variant={p.evidenceTier === 'A' ? 'green' : p.evidenceTier === 'B' ? 'gold' : 'info'}>
+                  Tier {p.evidenceTier}
+                </Badge>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
 
-    {result.totalPages > 1 && (
-      <nav aria-label="Pagination" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.25rem; gap: 0.75rem;">
-        <div>
-          {result.page > 1 && (
-            <a class="btn btn-secondary" href={buildPageUrl(result.page - 1)}>← Previous Page</a>
-          )}
-        </div>
-        <span class="muted">Page {result.page} of {result.totalPages}</span>
-        <div>
-          {result.page < result.totalPages && (
-            <a class="btn btn-secondary" href={buildPageUrl(result.page + 1)}>Next Page →</a>
-          )}
-        </div>
-      </nav>
-    )}
+    <Pagination
+      basePath="/players"
+      page={result.page}
+      totalPages={result.totalPages}
+      total={result.total}
+      pageSize={result.pageSize}
+      params={pageParams}
+      defaults={pageDefaults}
+      itemLabel="verified players"
+    />
   </section>
 </BaseLayout>

@@ -1,0 +1,150 @@
+---
+import Badge from './Badge.astro';
+import {
+  CANONICAL_ARCHIVE_FORMAT_ORDER,
+  formatArchiveCoverageLabel,
+  formatDecimal,
+  formatFormatLabel,
+  formatNumber,
+  formatSourceLabel,
+} from '../lib/format';
+import type { PlayerCareerArchiveRow } from '../lib/types';
+
+interface Props {
+  rows: PlayerCareerArchiveRow[];
+  hasBallByBallSeasons: boolean;
+}
+
+const { rows, hasBallByBallSeasons } = Astro.props;
+
+const sortedRows = [...rows].sort(
+  (a, b) =>
+    CANONICAL_ARCHIVE_FORMAT_ORDER.indexOf(a.format) -
+    CANONICAL_ARCHIVE_FORMAT_ORDER.indexOf(b.format),
+);
+
+const uniqueAsOfDates = Array.from(
+  new Set(sortedRows.map((r) => r.asOfDate).filter((d): d is string => Boolean(d))),
+);
+const primarySource = sortedRows[0];
+---
+
+{sortedRows.length > 0 && (
+  <section id="career-archive" class="card career-archive-card" aria-label="Verified Career Archive">
+    <div class="section-header">
+      <h2>Verified Career Archive</h2>
+      <div class="badge-row">
+        <Badge variant="gold">Separate from Ball-by-Ball Seasons</Badge>
+        {uniqueAsOfDates.length > 0 && (
+          <Badge variant="slate">As of {uniqueAsOfDates[0]}</Badge>
+        )}
+        {primarySource && (
+          primarySource.sourceUrl ? (
+            <a
+              class="badge badge-info"
+              href={primarySource.sourceUrl}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {formatSourceLabel(primarySource.sourceId)} ↗
+            </a>
+          ) : (
+            <Badge variant="info">{formatSourceLabel(primarySource.sourceId)}</Badge>
+          )
+        )}
+      </div>
+    </div>
+
+    <p class="muted" style="margin-top: 0; font-size: 0.9375rem;">
+      {hasBallByBallSeasons ? (
+        <>
+          Cricsheet ball-by-ball coverage begins primarily in the early 2000s. These verified career-level archive rows (<code>player_career_totals</code>) preserve full career totals across pre-digital and non-Cricsheet circuits without double-counting into season-by-season sums.
+        </>
+      ) : (
+        <>
+          Historical career-level statistics compiled from verified open reference archives (<code>player_career_totals</code>). Season-by-season splits are never fabricated from career aggregates.
+        </>
+      )}
+    </p>
+
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Format</th>
+            <th class="num">Mat</th>
+            <th class="num">Inns</th>
+            <th class="num">NO</th>
+            <th class="num">Runs</th>
+            <th class="num">HS</th>
+            <th class="num">Avg</th>
+            <th class="num">SR</th>
+            <th class="num">100s/50s</th>
+            <th class="num">Overs</th>
+            <th class="num">Wkts</th>
+            <th class="num">BAvg</th>
+            <th class="num">Econ</th>
+            <th class="num">Best</th>
+            <th class="num">5w/10w</th>
+            <th class="num">Ct/St</th>
+            <th>As Of / Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sortedRows.map((row) => {
+            const hasMilestones = row.hundreds !== undefined || row.fifties !== undefined;
+            const hasHauls = row.fiveWickets !== undefined || row.tenWickets !== undefined;
+            const hasFielding = row.catches !== undefined || row.stumpings !== undefined;
+            return (
+              <tr>
+                <td data-label="Format">
+                  <strong>{formatFormatLabel(row.format)}</strong>
+                  <div class="muted" style="font-size: 0.75rem;">
+                    {formatArchiveCoverageLabel(row.coverageStatus)}
+                  </div>
+                </td>
+                <td data-label="Mat" class="num"><strong>{formatNumber(row.matches)}</strong></td>
+                <td data-label="Inns" class="num">{formatNumber(row.inningsBatted)}</td>
+                <td data-label="NO" class="num">{formatNumber(row.notOuts)}</td>
+                <td data-label="Runs" class="num"><strong>{formatNumber(row.runs)}</strong></td>
+                <td data-label="HS" class="num">{row.highestScore ?? '—'}</td>
+                <td data-label="Avg" class="num">{formatDecimal(row.battingAvg, 2)}</td>
+                <td data-label="SR" class="num">{formatDecimal(row.strikeRate, 1)}</td>
+                <td data-label="100s/50s" class="num">
+                  {hasMilestones ? `${row.hundreds ?? 0}/${row.fifties ?? 0}` : '—'}
+                </td>
+                <td data-label="Overs" class="num">
+                  {row.oversBowled !== undefined
+                    ? formatDecimal(row.oversBowled, 1)
+                    : row.ballsBowled !== undefined
+                      ? `${formatNumber(row.ballsBowled)}b`
+                      : '—'}
+                </td>
+                <td data-label="Wkts" class="num"><strong>{formatNumber(row.wickets)}</strong></td>
+                <td data-label="BAvg" class="num">{formatDecimal(row.bowlingAvg, 2)}</td>
+                <td data-label="Econ" class="num">{formatDecimal(row.economy, 2)}</td>
+                <td data-label="Best" class="num">{row.bestBowling ?? '—'}</td>
+                <td data-label="5w/10w" class="num">
+                  {hasHauls ? `${row.fiveWickets ?? 0}/${row.tenWickets ?? 0}` : '—'}
+                </td>
+                <td data-label="Ct/St" class="num">
+                  {hasFielding ? `${row.catches ?? 0}/${row.stumpings ?? 0}` : '—'}
+                </td>
+                <td data-label="As Of / Source">
+                  {row.asOfDate && <div class="tabular">{row.asOfDate}</div>}
+                  {row.sourceUrl ? (
+                    <a href={row.sourceUrl} rel="noopener noreferrer" target="_blank" style="font-size: 0.8125rem;">
+                      {formatSourceLabel(row.sourceId)}
+                    </a>
+                  ) : (
+                    <span class="muted" style="font-size: 0.8125rem;">{formatSourceLabel(row.sourceId)}</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  </section>
+)}

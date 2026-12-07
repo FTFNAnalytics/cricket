@@ -1277,8 +1277,16 @@ export const tests = [
       assert.equal(hub.status, 200);
       assert.ok(!(hub.robots || '').toLowerCase().includes('noindex'));
       assert.ok(hasJsonLdType(hub.jsonLd, 'Dataset'), '/womens-cricket missing Dataset JSON-LD');
-      assert.ok(hub.text.includes("Women's Premier League") || hub.text.includes('Women&#39;s Premier League'));
-      assert.ok(hub.text.includes("Women's Big Bash League") || hub.text.includes('Women&#39;s Big Bash League'));
+      assert.match(
+        hub.text,
+        /Women(?:'|&#39;|&#x27;|’|&rsquo;|&#8217;)s Premier League/,
+        "/womens-cricket missing Women's Premier League",
+      );
+      assert.match(
+        hub.text,
+        /Women(?:'|&#39;|&#x27;|’|&rsquo;|&#8217;)s Big Bash League/,
+        "/womens-cricket missing Women's Big Bash League",
+      );
       assertNoBadStatTokens(hub, '/womens-cricket');
     },
   }),

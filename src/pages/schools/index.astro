@@ -1,35 +1,53 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
 import { buildItemListJsonLd, getSiteUrl } from '../../lib/seo';
 import { formatNumber } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
 
 const rawType = Astro.url.searchParams.get('type') ?? 'all';
 const rawCountry = (Astro.url.searchParams.get('country') ?? '').trim();
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const page = parsePageParam(Astro.url.searchParams.get('page'));
 const type = (rawType === 'school' || rawType === 'university' ? rawType : 'all') as 'all' | 'school' | 'university';
-const hasFilters = type !== 'all' || rawCountry.length > 0;
+const hasFiltersOrPagination = type !== 'all' || rawCountry.length > 0 || q.length > 0 || page > 1;
 
 const repo = getRepository();
 const { schools, countries } = await repo.listSchoolsDirectory({
   country: rawCountry || undefined,
   type,
-  limit: 120,
+  q: q || undefined,
+  page,
+  pageSize: 50,
 });
+
+const pageParams = { type, country: rawCountry || undefined, q: q || undefined };
+const pageDefaults = { type: 'all' };
+const prevPage = getPrevPage(schools.page, schools.totalPages);
+const prevPath =
+  prevPage !== undefined ? buildPaginatedUrl('/schools', pageParams, prevPage, 'page', pageDefaults) : undefined;
+const nextPath =
+  schools.page < schools.totalPages
+    ? buildPaginatedUrl('/schools', pageParams, schools.page + 1, 'page', pageDefaults)
+    : undefined;
 
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildItemListJsonLd(
   siteUrl,
   'Global Cricket Schools & Universities Talent Factories',
   '/schools',
-  schools.slice(0, 50).map((s) => ({ name: s.name, path: `/clubs/${s.slug}` })),
+  schools.items.map((s) => ({ name: s.name, path: `/clubs/${s.slug}` })),
 );
 ---
 <BaseLayout
   title="Cricket Schools & Universities — Global Alumni Production"
-  description="Explore 860+ cricket schools and universities worldwide (UK MCCUs, South African cricket schools, Sri Lankan colleges, Australian & NZ schools) ranked by international and Test alumni."
+  description={`Explore ${formatNumber(schools.total)} verified cricket schools and universities worldwide ranked by international and Test alumni.`}
   canonicalPath="/schools"
-  noindex={hasFilters}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={hasFiltersOrPagination}
   jsonLd={jsonLd}
 >
   <section class="hero">
@@ -38,10 +56,22 @@ const jsonLd = buildItemListJsonLd(
     <p>
       Tracing international and franchise cricketers back to their schools and universities — from Durham and Loughborough MCCUs to Sri Lanka’s Nalanda/Ananda/Wesley Colleges, Zimbabwe’s Falcon College, South Africa’s St Stithians &amp; Grey College, and New Zealand’s Palmerston North Boys’ High.
     </p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatNumber(schools.total)} Verified Institutions</Badge>
+      <Badge variant="green">{formatNumber(countries.length)} Countries</Badge>
+    </div>
   </section>
 
   <section class="card">
     <form class="search-form" action="/schools" method="get" style="max-width: 100%; margin-bottom: 1.25rem;">
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        value={q}
+        placeholder="Search school or university…"
+        aria-label="Search schools"
+      />
       <select name="type" aria-label="Filter by institution type">
         <option value="all" selected={type === 'all'}>Schools &amp; Universities</option>
         <option value="school" selected={type === 'school'}>Schools &amp; Colleges</option>
@@ -54,7 +84,7 @@ const jsonLd = buildItemListJsonLd(
         ))}
       </select>
       <button class="btn btn-primary" type="submit">Filter</button>
-      {hasFilters && <a class="btn btn-secondary" href="/schools">Reset</a>}
+      {hasFiltersOrPagination && <a class="btn btn-secondary" href="/schools">Reset</a>}
     </form>
 
     <div class="table-wrap">
@@ -71,7 +101,7 @@ const jsonLd = buildItemListJsonLd(
           </tr>
         </thead>
         <tbody>
-          {schools.map((s) => (
+          {schools.items.map((s) => (
             <tr>
               <td data-label="School / University"><a href={`/clubs/${s.slug}`}><strong>{s.name}</strong></a></td>
               <td data-label="Type"><Badge variant={s.teamType === 'university' ? 'gold' : 'green'}>{s.teamType === 'university' ? 'University' : 'School'}</Badge></td>
@@ -91,5 +121,16 @@ const jsonLd = buildItemListJsonLd(
         </tbody>
       </table>
     </div>
+
+    <Pagination
+      basePath="/schools"
+      page={schools.page}
+      totalPages={schools.totalPages}
+      total={schools.total}
+      pageSize={schools.pageSize}
+      params={pageParams}
+      defaults={pageDefaults}
+      itemLabel="schools & universities"
+    />
   </section>
 </BaseLayout>

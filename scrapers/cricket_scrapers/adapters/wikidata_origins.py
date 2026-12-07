@@ -10,14 +10,18 @@ from typing import Any
 from ..cache import SnapshotCache
 from ..http import fetch_bytes
 from ..models import PersonRecord
-from ..normalize import slugify
+from ..normalize import is_valid_wikidata_qid, slugify
 from .base import AdapterResult
 
 WIKIDATA_SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
 
 
 def build_wikidata_sparql(qids: list[str]) -> str:
-    values = " ".join(f"wd:{qid.strip()}" for qid in qids if qid.strip().startswith("Q"))
+    values = " ".join(
+        f"wd:{qid.strip().upper()}"
+        for qid in qids
+        if is_valid_wikidata_qid(qid)
+    )
     return f"""
 SELECT ?item ?itemLabel ?dob ?birthPlaceLabel ?countryLabel ?schoolLabel ?teamLabel WHERE {{
   VALUES ?item {{ {values} }}
@@ -26,7 +30,7 @@ SELECT ?item ?itemLabel ?dob ?birthPlaceLabel ?countryLabel ?schoolLabel ?teamLa
   OPTIONAL {{ ?item wdt:P27 ?country . }}
   OPTIONAL {{ ?item wdt:P69 ?school . }}
   OPTIONAL {{ ?item wdt:P54 ?team . }}
-  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en,mul". }}
 }}
 """.strip()
 
@@ -42,7 +46,7 @@ SELECT ?item ?itemLabel ?cid ?dob ?birthPlaceLabel ?countryLabel ?schoolLabel WH
   OPTIONAL {{ ?item wdt:P19 ?birthPlace . }}
   OPTIONAL {{ ?item wdt:P27 ?country . }}
   OPTIONAL {{ ?item wdt:P69 ?school . }}
-  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en,mul". }}
 }}
 """.strip()
 
@@ -50,10 +54,18 @@ SELECT ?item ?itemLabel ?cid ?dob ?birthPlaceLabel ?countryLabel ?schoolLabel WH
 def _parse_iso_dob(raw: str | None) -> date | None:
     if not raw or len(raw) < 10:
         return None
+    s = raw.strip()
+    if s.startswith("+"):
+        s = s[1:]
+    if len(s) < 10 or s.startswith("-"):
+        return None
     try:
-        return date.fromisoformat(raw[:10])
+        parsed = date.fromisoformat(s[:10])
     except ValueError:
         return None
+    if parsed.year < 1700 or parsed > date.today():
+        return None
+    return parsed
 
 
 def _clean_label(raw: str | None) -> str | None:

@@ -19,14 +19,14 @@ const jsonLd = buildItemListJsonLd(
 ---
 <BaseLayout
   title={`Cricket Nations — ${fullMembers.length} ICC Full Members & ${associates.length} Associate Nations`}
-  description="Explore domestic pyramids, international pathways, women’s programs, and franchise mobility across all 12 ICC Full Members and 100+ Associate Nations."
+  description={`Explore domestic pyramids, international pathways, women’s programs, and franchise mobility across all ${fullMembers.length} ICC Full Members and ${associates.length} tracked Associate Nations.`}
   canonicalPath="/nations"
   jsonLd={jsonLd}
 >
   <section class="hero">
     <div class="hero-eyebrow">Polycentric Global Coverage · {nations.length} Tracked ICC Nations</div>
     <h1>Global Cricket Nations Directory</h1>
-    <p>Every Test-playing ICC Full Member and over 100 Associate Nations tracked with verified international caps, women’s pathways, and franchise mobility.</p>
+    <p>All {fullMembers.length} Test-playing ICC Full Members and {associates.length} Associate Nations tracked with verified international caps, women’s pathways, and franchise mobility.</p>
   </section>
 
   <section class="card">

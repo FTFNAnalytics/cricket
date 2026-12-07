@@ -1,4 +1,4 @@
-"""CLI entry point for The Long Road: Cricket ingestion waves (Wave A, Wave B, Wave C, Honors, U19, Bulk Wikidata)."""
+"""CLI entry point for The Long Road: Cricket ingestion waves (Cricsheet, Wikidata CC0 Bulk Registry, U19, Associates)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import sys
 import time
 
 from .adapters import (
+    associate_nations,
     cricsheet_domestic,
     cricsheet_franchises,
     cricsheet_honors,
@@ -15,6 +16,8 @@ from .adapters import (
     cricsheet_people,
     u19_world_cups,
     wikidata_bulk,
+    wikipedia_caps,
+    wikipedia_infobox,
 )
 from .cache import SnapshotCache
 from .loader import PostgresLoader
@@ -23,7 +26,7 @@ from .loader import PostgresLoader
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cricket-scrapers",
-        description="The Long Road: Cricket — Open Cricsheet, Wikimedia U19 & Wikidata ingestion CLI",
+        description="The Long Road: Cricket — Open Cricsheet, Wikimedia U19, Associates & Wikidata CC0 ingestion CLI",
     )
     parser.add_argument(
         "wave",
@@ -35,7 +38,11 @@ def build_parser() -> argparse.ArgumentParser:
             "honors",
             "wikidata",
             "wikidata-bulk",
+            "venues-enrich",
+            "wikipedia-infobox",
+            "wikipedia-caps",
             "u19",
+            "associates",
             "enrich",
             "all",
         ],
@@ -47,7 +54,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--leagues", nargs="*", help="Filter franchise league keys")
     parser.add_argument("--circuits", nargs="*", help="Filter domestic circuit keys")
     parser.add_argument("--u19-years", nargs="*", type=int, help="Filter U19 World Cup years")
-    parser.add_argument("--wikidata-limit", type=int, default=400, help="Max indexable players per Wikidata P2697 sweep")
+    parser.add_argument("--wikidata-limit", type=int, default=400, help="Max players per targeted Wikidata P2697 sweep (<=0 for unlimited)")
+    parser.add_argument("--infobox-limit", type=int, default=0, help="Max enwiki sitelinks to harvest in wikipedia-infobox (<=0 for unlimited)")
+    parser.add_argument("--caps-nations", nargs="*", help="Filter canonical nations for wikipedia-caps")
+    parser.add_argument("--caps-limit", type=int, default=0, help="Max discovered cap list pages to parse in wikipedia-caps (<=0 for unlimited)")
     parser.add_argument("--force", action="store_true", help="Force re-download ignoring snapshot cache")
     parser.add_argument(
         "--refresh",
@@ -84,6 +94,35 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.dry_run or not args.database_url:
+        if args.wave == "associates":
+            print(
+                f"[associate_nations] configured_associates={len(associate_nations.ASSOCIATE_TEAM_CODES)} (dry-run)"
+            )
+        if args.wave == "wikipedia-infobox":
+            ib_res = wikipedia_infobox.run(
+                cache=cache,
+                limit=args.infobox_limit,
+                force=args.force,
+            )
+            print(
+                f"[wikipedia_infobox] requested={ib_res.pages_requested} fetched={ib_res.pages_fetched} "
+                f"infoboxes={ib_res.pages_with_infobox} career_totals={len(ib_res.career_totals)} "
+                f"clubs={len(ib_res.club_stints)} (dry-run)"
+            )
+        if args.wave == "wikipedia-caps":
+            cap_res = wikipedia_caps.run(
+                cache=cache,
+                nations=args.caps_nations,
+                limit=args.caps_limit,
+                force=args.force,
+            )
+            print(
+                f"[wikipedia_caps] discovered={cap_res.pages_discovered} fetched={cap_res.pages_fetched} "
+                f"parsed={cap_res.rows_parsed} matched={cap_res.rows_matched_db} (dry-run)"
+            )
+        if args.wave == "venues-enrich":
+            venue_bindings = wikidata_bulk.fetch_bulk_venue_countries(cache=cache, force=args.force)
+            print(f"[wikidata_venues] bindings={len(venue_bindings)} (dry-run)")
         print("Dry run complete (DATABASE_URL unset or --dry-run specified).")
         return 0
 
@@ -94,7 +133,8 @@ def main(argv: list[str] | None = None) -> int:
             if res.adapter_name == "cricsheet_people":
                 print(
                     f"[cricsheet_people] persons_upserted={psummary.persons_upserted} "
-                    f"external_ids_upserted={psummary.external_ids_upserted}"
+                    f"external_ids_upserted={psummary.external_ids_upserted} "
+                    f"queued={psummary.queued_for_review}"
                 )
         aliases = getattr(res, "aliases", None) or []
         if aliases:
@@ -117,10 +157,14 @@ def main(argv: list[str] | None = None) -> int:
         enrichment = loader.enrich_persons_from_stints()
         print(f"[enrich_persons_from_stints] {enrichment}")
 
-    loader.refresh_materialized_views()
+    if results or args.wave == "enrich":
+        loader.refresh_materialized_views()
 
-    if args.wave in {"wikidata", "all"}:
-        targets = loader.fetch_wikidata_cricinfo_targets(limit=args.wikidata_limit, only_without_qid=True)
+    if args.wave == "wikidata":
+        targets = loader.fetch_wikidata_cricinfo_targets(
+            limit=args.wikidata_limit if args.wikidata_limit > 0 else None,
+            only_without_qid=False,
+        )
         if targets:
             items = list(targets.items())
             total_enriched = 0
@@ -148,34 +192,143 @@ def main(argv: list[str] | None = None) -> int:
             loader.refresh_materialized_views()
 
     if args.wave in {"wikidata-bulk", "all"}:
-        cid_map = loader.fetch_cricinfo_to_cricsheet_map()
+        existing_cids, db_ctx = loader.fetch_existing_db_context_for_wikidata()
+        sweep = wikidata_bulk.fetch_bulk_cricketer_registry(
+            cache=cache,
+            existing_cricinfo_ids=existing_cids,
+            existing_db_context=db_ctx,
+            force=args.force,
+        )
+        sitelinks_path = wikidata_bulk.write_enwiki_sitelinks(
+            cache.root,
+            sweep.enwiki_sitelinks,
+            sweep.p2697_sitelink_count,
+            sweep.p2698_only_sitelink_count,
+        )
+        print(
+            f"[wikidata_registry] fetched={len(sweep.people)} collisions={len(sweep.collisions)} "
+            f"enwiki_sitelinks={len(sweep.enwiki_sitelinks)} ({sitelinks_path})",
+            flush=True,
+        )
+        reg_summary = loader.upsert_people(sweep.people)
+        print(
+            f"[wikidata_registry_load] persons_upserted={reg_summary.persons_upserted} "
+            f"external_ids_upserted={reg_summary.external_ids_upserted} "
+            f"queued_for_review={reg_summary.queued_for_review}",
+            flush=True,
+        )
+
         schools = wikidata_bulk.fetch_bulk_schools(cache=cache, force=args.force)
         s_stats = loader.apply_school_links(schools)
-        print(f"[wikidata_schools_P69] fetched={len(schools)} {s_stats}")
+        print(f"[wikidata_schools_P69] fetched={len(schools)} {s_stats}", flush=True)
 
-        affs, metas, _ = wikidata_bulk.fetch_bulk_domestic_and_clubs(cache=cache, force=args.force)
+        affs, metas, _ = wikidata_bulk.fetch_bulk_domestic_and_clubs(
+            cache=cache,
+            force=args.force,
+            p54_by_qid=sweep.p54_by_qid,
+            qid_to_cricinfo=sweep.qid_to_cricinfo,
+        )
         c_stats = loader.apply_club_affiliations(affs, metas)
-        print(f"[wikidata_clubs_ranji_P54] fetched={len(affs)} {c_stats}")
+        print(f"[wikidata_clubs_domestic_P54] fetched={len(affs)} competitions={len(metas)} {c_stats}", flush=True)
 
-        wd_honors = wikidata_bulk.fetch_bulk_honors(cache=cache, cricinfo_to_cricsheet=cid_map, force=args.force)
+        cid_map = loader.fetch_cricinfo_to_cricsheet_map()
+        qid_cs_map = loader.fetch_qid_to_cricsheet_map()
+        wd_honors = wikidata_bulk.fetch_bulk_honors(
+            cache=cache,
+            cricinfo_to_cricsheet=cid_map,
+            qid_to_cricsheet=qid_cs_map,
+            force=args.force,
+        )
         h_inserted = loader.insert_honors(wd_honors)
-        print(f"[wikidata_honors_P166] fetched={len(wd_honors)} inserted={h_inserted}")
+        print(f"[wikidata_honors_P166] fetched={len(wd_honors)} inserted={h_inserted}", flush=True)
+
+        enrichment = loader.enrich_persons_from_stints()
+        print(f"[enrich_after_wikidata] {enrichment}", flush=True)
         loader.refresh_materialized_views()
+
+    if args.wave in {"venues-enrich", "wikidata-bulk", "all"}:
+        db_venues = loader.fetch_venues_for_enrichment()
+        venue_bindings = wikidata_bulk.fetch_bulk_venue_countries(cache=cache, force=args.force)
+        venue_updates = wikidata_bulk.match_venues_to_wikidata_countries(db_venues, venue_bindings)
+        venues_updated = loader.apply_venue_countries(venue_updates)
+        distinct_countries = len({country for country, _ in venue_updates.values()})
+        print(
+            f"[wikidata_venues] db_venues={len(db_venues)} bindings={len(venue_bindings)} "
+            f"matched={len(venue_updates)} distinct_countries={distinct_countries} updated={venues_updated}",
+            flush=True,
+        )
 
     if args.wave in {"u19", "all"}:
         qid_map = loader.fetch_qid_to_cricsheet_map()
+        known_qids = loader.fetch_all_wikidata_qids()
         u19_res, unmatched = u19_world_cups.run_wikimedia_u19(
             cache=cache,
             qid_to_cricsheet=qid_map,
             years=args.u19_years,
             force=args.force,
+            known_qids=known_qids,
         )
         loader.upsert_competition_seasons(u19_res.competition_seasons)
         loader.upsert_player_seasons(u19_res.player_seasons)
         h_cnt = loader.insert_honors(u19_res.honors)
         print(
             f"[u19_world_cups] cohorts={len(u19_res.competition_seasons)} "
-            f"matched_stints={len(u19_res.player_seasons)} honors_inserted={h_cnt} unmatched_links={unmatched}"
+            f"matched_stints={len(u19_res.player_seasons)} honors_inserted={h_cnt} unmatched_links={unmatched}",
+            flush=True,
+        )
+        u19_enrich = loader.enrich_persons_from_stints(skip_roles=True)
+        print(f"[enrich_after_u19] {u19_enrich}", flush=True)
+        loader.refresh_materialized_views()
+
+    if args.wave in {"associates", "all"}:
+        assoc_stats = associate_nations.sync_associate_nations(loader)
+        print(f"[associate_nations] {assoc_stats}", flush=True)
+        loader.refresh_materialized_views()
+
+    if args.wave in {"wikipedia-infobox", "all"}:
+        qid_ctx = loader.fetch_qid_enrichment_context()
+        ib_res = wikipedia_infobox.run(
+            cache=cache,
+            qid_context=qid_ctx,
+            limit=args.infobox_limit,
+            force=args.force,
+        )
+        enr_stats = loader.apply_infobox_enrichment(ib_res.enrichments, qid_context=qid_ctx)
+        ct_stats = loader.upsert_career_totals(ib_res.career_totals)
+        club_stats = loader.apply_infobox_clubs(ib_res.club_stints, ib_res.competition_seasons)
+        roles_v2_updated = loader.derive_roles_from_stats(
+            exclude_qids=ib_res.explicit_role_qids,
+            skip_wikipedia_enriched=False,
+        )
+        post_ib_enrich = loader.enrich_persons_from_stints(skip_roles=True)
+        print(
+            f"[wikipedia_infobox] requested={ib_res.pages_requested} fetched={ib_res.pages_fetched} "
+            f"infoboxes={ib_res.pages_with_infobox} missing={ib_res.pages_missing} "
+            f"skipped_redir={ib_res.pages_skipped_redirect} failed_batches={ib_res.batches_failed} "
+            f"enrichment={enr_stats} career_totals={ct_stats} clubs={club_stats} "
+            f"roles_v2_updated={roles_v2_updated} post_enrich={post_ib_enrich}",
+            flush=True,
+        )
+        loader.refresh_materialized_views()
+
+    if args.wave in {"wikipedia-caps", "all"}:
+        qid_gender = loader.fetch_qid_to_gender_map()
+        cap_res = wikipedia_caps.run(
+            cache=cache,
+            qid_to_gender=qid_gender,
+            nations=args.caps_nations,
+            limit=args.caps_limit,
+            force=args.force,
+        )
+        cap_stats = loader.upsert_cap_honors(cap_res.records)
+        print(
+            f"[wikipedia_caps] discovered={cap_res.pages_discovered} fetched={cap_res.pages_fetched} "
+            f"parsed={cap_res.rows_parsed} matched={cap_res.rows_matched_db} "
+            f"local_sl={cap_res.local_sitelink_hits} api_pp={cap_res.api_pageprops_hits} "
+            f"disambig_rej={cap_res.disambiguation_rejected} gender_skip={cap_res.gender_mismatch_skipped} "
+            f"dup_cap_skip={cap_res.duplicate_cap_skipped} unmatched={cap_res.unmatched_or_missing_qid} "
+            f"db={cap_stats}",
+            flush=True,
         )
         loader.refresh_materialized_views()
 

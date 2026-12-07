@@ -17,7 +17,7 @@ const jsonLd = buildDatasetJsonLd(
 ---
 <BaseLayout
   title="Women’s Cricket Global Pathways — WPL, WBBL, Hundred, U19 & Internationals"
-  description="Explore women’s all-format internationals, multi-league T20 globetrotters across WPL, WBBL, WCPL, The Hundred, and FairBreak, plus 2023 & 2025 Women’s U19 T20 World Cup cohorts."
+  description="Explore women’s all-format internationals, multi-league T20 globetrotters across WPL, WBBL, WCPL, The Hundred, and FairBreak, plus Women’s U19 T20 World Cup cohorts."
   canonicalPath="/womens-cricket"
   jsonLd={jsonLd}
 >
@@ -41,20 +41,20 @@ const jsonLd = buildDatasetJsonLd(
     </div>
     <div class="stat-card crimson">
       <div class="stat-label">All-Format Women</div>
-      <div class="stat-value">{formatNumber(hub.allFormatWomen.length)}</div>
+      <div class="stat-value">{formatNumber(hub.allFormatWomenTotal)}</div>
       <div class="stat-sub">Capped in W-Test, W-ODI &amp; W-T20I</div>
     </div>
     <div class="stat-card gold">
-      <div class="stat-label">Women’s Competitions</div>
-      <div class="stat-value">{formatNumber(hub.womensCompetitions.length)}</div>
-      <div class="stat-sub">WPL, WBBL, WCPL, Hundred, FairBreak &amp; more</div>
+      <div class="stat-label">Women’s T20 Globetrotters</div>
+      <div class="stat-value">{formatNumber(hub.globetrotterWomenTotal)}</div>
+      <div class="stat-sub">2+ leagues across {formatNumber(hub.womensCompetitions.length)} tracked women’s competitions</div>
     </div>
   </section>
 
   <section class="card">
     <div class="section-header">
-      <h2>Women’s T20 Franchise Globetrotters</h2>
-      <a href="/globetrotters">Global passport →</a>
+      <h2>Women’s T20 Franchise Globetrotters ({formatNumber(hub.globetrotterWomenTotal)})</h2>
+      <a href="/globetrotters?gender=women">Full Women’s Passport →</a>
     </div>
     <div class="table-wrap">
       <table class="data-table responsive-table">
@@ -90,7 +90,10 @@ const jsonLd = buildDatasetJsonLd(
 
   <section class="grid-2">
     <div class="card">
-      <h2 style="margin-top: 0;">Women’s All-Format Internationals</h2>
+      <div class="section-header">
+        <h2 style="margin: 0;">Women’s All-Format Internationals ({formatNumber(hub.allFormatWomenTotal)})</h2>
+        <a href="/multi-format?gender=women">All →</a>
+      </div>
       <div class="table-wrap">
         <table class="data-table responsive-table">
           <thead>
@@ -118,7 +121,9 @@ const jsonLd = buildDatasetJsonLd(
       {hub.womensU19Cohorts.length > 0 && (
         <div class="badge-row" style="margin-bottom: 1rem;">
           {hub.womensU19Cohorts.map((c) => (
-            <a class="badge badge-crimson" href={`/world-cup/u19/${c.year}`}>{c.year} Women’s U19 T20 WC ({c.internationalDebuts} senior caps)</a>
+            <a class="badge badge-crimson" href={`/world-cup/u19/${c.year}?gender=women`}>
+              {c.year} Women’s U19 T20 WC ({formatNumber(c.totalPlayers)} tracked · {formatNumber(c.internationalDebuts)} senior caps)
+            </a>
           ))}
         </div>
       )}

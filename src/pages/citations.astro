@@ -6,19 +6,19 @@ const siteUrl = getSiteUrl(Astro.site);
 ---
 <BaseLayout
   title="Citations & Open CSV Exports"
-  description="How to cite The Long Road: Cricket and Cricsheet CC-BY open cricket pathway datasets in journalism, research, and analytics."
+  description="How to cite The Long Road: Cricket alongside Cricsheet (CC-BY 4.0), Wikidata (CC0), and Wikipedia/Wikimedia (CC-BY-SA 4.0) open cricket datasets."
   canonicalPath="/citations"
 >
   <article class="card">
     <h1 style="margin-top: 0;">Citations &amp; Permitted Exports</h1>
-    <p>Researchers, journalists, and cricket analysts may cite our pages and download permitted CSV extracts with dual attribution to The Long Road: Cricket and Cricsheet.org:</p>
+    <p>Researchers, journalists, and cricket analysts may cite our pages and download permitted CSV extracts with attribution to The Long Road: Cricket and our open upstream data sources:</p>
     <pre style="background: var(--surface-alt); padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.875rem;">The Long Road: Cricket ({new Date().getUTCFullYear()}). Global Cricket Talent Pathways Database.
-Retrieved from {siteUrl}. Underlying match &amp; registry data via Cricsheet.org (CC-BY 4.0) and Wikidata (CC0).</pre>
+Retrieved from {siteUrl}. Underlying match, identity &amp; career archive data via Cricsheet.org (CC-BY 4.0), Wikidata (CC0), and English Wikipedia / Wikimedia Contributors (CC-BY-SA 4.0).</pre>
 
     <h2>Permitted CSV Downloads</h2>
     <ul>
-      <li><a href="/exports/players.csv"><strong>/exports/players.csv</strong></a> — Multi-format career summaries (indexable players only, UTF-8 CSV with Cricsheet attribution).</li>
-      <li><a href="/exports/pathways.csv"><strong>/exports/pathways.csv</strong></a> — Competition-to-competition conversion metrics (UTF-8 CSV with Cricsheet attribution).</li>
+      <li><a href="/exports/players.csv"><strong>/exports/players.csv</strong></a> — Uncapped streamed UTF-8 CSV of all indexable players across all 7 formats, biographical fields, and external registry IDs (with full open-data attribution header).</li>
+      <li><a href="/exports/pathways.csv"><strong>/exports/pathways.csv</strong></a> — Competition-to-competition conversion metrics with true graduate counts (UTF-8 CSV with Cricsheet CC-BY 4.0 attribution).</li>
     </ul>
   </article>
 </BaseLayout>

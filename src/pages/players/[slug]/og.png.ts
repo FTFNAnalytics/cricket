@@ -14,7 +14,7 @@ export const GET: APIRoute = async ({ params, site }) => {
   }
 
   const host = new URL(getSiteUrl(site)).host;
-  const png = await renderPlayerOgPng(data.player, data.summary, host);
+  const png = await renderPlayerOgPng(data.player, data.summary, host, data.careerArchive);
 
   return new Response(Buffer.from(png), {
     status: 200,

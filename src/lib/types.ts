@@ -7,6 +7,8 @@ export type CricketFormat =
   | 'franchise_t20'
   | 'domestic_t20';
 
+export type ArchiveFormat = CricketFormat | 't20_all';
+
 export type CoverageStatus =
   | 'planned'
   | 'roster_only'
@@ -38,12 +40,27 @@ export type HonorType =
   | 'world_cup_winner'
   | 'ipl_title'
   | 'wpl_title'
+  | 'franchise_title'
+  | 'domestic_title'
   | 'u19_world_cup'
   | 'icc_award'
   | 'wisden_five'
   | 'hall_of_fame';
 
 export type NationStatus = 'full_member' | 'associate';
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface PaginationOptions {
+  page?: number;
+  pageSize?: number;
+}
 
 export interface NationRecord {
   code: string;
@@ -94,6 +111,48 @@ export interface TeamRecord {
   summary: string;
 }
 
+export interface TeamAlumniStats {
+  internationalGraduates: number;
+  testGraduates: number;
+  franchiseGraduates: number;
+}
+
+export interface PlayerSeasonDismissals {
+  caught?: number;
+  bowled?: number;
+  lbw?: number;
+  run_out?: number;
+  stumped?: number;
+  caught_and_bowled?: number;
+  other?: number;
+  [key: string]: number | undefined;
+}
+
+export interface PlayerSeasonAdvancedStats {
+  balls_faced?: number;
+  not_outs?: number;
+  fours?: number;
+  sixes?: number;
+  ducks?: number;
+  dot_balls_faced?: number;
+  innings_bowled?: number;
+  balls_bowled?: number;
+  runs_conceded?: number;
+  maidens?: number;
+  wides?: number;
+  noballs?: number;
+  four_wickets?: number;
+  ten_wickets?: number;
+  best_bowling?: string | null;
+  bowling_strike_rate?: number | null;
+  run_outs?: number;
+  player_of_match?: number;
+  balls_per_over?: number;
+  dismissals?: PlayerSeasonDismissals;
+}
+
+export type PlayerAdvancedStats = PlayerSeasonAdvancedStats;
+
 export interface PlayerSeasonStint {
   competitionSlug: string;
   competitionName: string;
@@ -120,9 +179,12 @@ export interface PlayerSeasonStint {
   fiveWickets?: number;
   catches?: number;
   stumpings?: number;
+  advancedStats?: PlayerSeasonAdvancedStats;
   sourceId: string;
   sourceUrl?: string;
 }
+
+export type PlayerSeason = PlayerSeasonStint;
 
 export interface PlayerHonorRecord {
   honorType: HonorType;
@@ -137,7 +199,11 @@ export interface PlayerExternalIds {
   cricsheetId?: string;
   cricinfoId?: string;
   cricbuzzId?: string;
+  cricketArchiveId?: string;
   wikidataId?: string;
+  pulseId?: string;
+  bcciId?: string;
+  nvplayId?: string;
 }
 
 export interface PlayerRecord {
@@ -173,6 +239,8 @@ export interface PlayerCareerSummary {
   gender: Gender;
   role: PlayerRole;
   totalStints: number;
+  fullStatsStints: number;
+  matchdayStints: number;
   formatsPlayed: CricketFormat[];
   highestTierReached: number;
   testMatches: number;
@@ -184,9 +252,30 @@ export interface PlayerCareerSummary {
   t20iMatches: number;
   t20iRuns: number;
   t20iWickets: number;
+  firstClassMatches: number;
+  firstClassRuns: number;
+  firstClassWickets: number;
+  listAMatches: number;
+  listARuns: number;
+  listAWickets: number;
   franchiseT20Matches: number;
   franchiseT20Runs: number;
   franchiseT20Wickets: number;
+  domesticT20Matches: number;
+  domesticT20Runs: number;
+  domesticT20Wickets: number;
+  totalMatches: number;
+  totalRuns: number;
+  totalWickets: number;
+  totalCatches: number;
+  totalStumpings: number;
+  careerFirstYear?: number;
+  careerLastYear?: number;
+  battingHand?: string;
+  bowlingStyle?: string;
+  birthCity?: string;
+  birthCitySlug?: string;
+  hasCareerArchive: boolean;
   distinctT20Leagues: number;
   distinctT20Countries: number;
   t20LeagueCodes: string[];
@@ -199,6 +288,66 @@ export interface PlayerCareerSummary {
   originSchoolSlug?: string;
 }
 
+/** Per-format career row from mv_player_format_career (ball-by-ball player_seasons only). */
+export interface PlayerFormatCareerRow {
+  format: CricketFormat;
+  matches: number;
+  inningsBatted: number;
+  runs: number;
+  highestScore?: string;
+  battingAvg?: number;
+  strikeRate?: number;
+  fifties: number;
+  hundreds: number;
+  oversBowled: number;
+  wickets: number;
+  bowlingAvg?: number;
+  economy?: number;
+  fiveWickets: number;
+  catches: number;
+  stumpings: number;
+  firstYear?: number;
+  lastYear?: number;
+  fullStatsSeasons: number;
+  totalSeasons: number;
+}
+
+/** Verified career-level archive row from player_career_totals — STRICTLY SEPARATE from player_seasons. */
+export interface PlayerCareerArchiveRow {
+  format: ArchiveFormat;
+  matches: number;
+  inningsBatted?: number;
+  notOuts?: number;
+  runs?: number;
+  highestScore?: string;
+  battingAvg?: number;
+  strikeRate?: number;
+  hundreds?: number;
+  fifties?: number;
+  ballsBowled?: number;
+  oversBowled?: number;
+  runsConceded?: number;
+  wickets?: number;
+  bowlingAvg?: number;
+  economy?: number;
+  bestBowling?: string;
+  fiveWickets?: number;
+  tenWickets?: number;
+  catches?: number;
+  stumpings?: number;
+  sourceId: string;
+  sourceUrl?: string;
+  asOfDate?: string;
+  coverageStatus: 'career_summary' | 'full_stats' | 'partial';
+}
+
+export interface PlayerProfileData {
+  player: PlayerRecord;
+  summary: PlayerCareerSummary;
+  formatCareer: PlayerFormatCareerRow[];
+  careerArchive: PlayerCareerArchiveRow[];
+}
+
 export interface PathwayDefinition {
   slug: string;
   fromSlug: string;
@@ -208,7 +357,13 @@ export interface PathwayDefinition {
   headline: string;
   description: string;
   avgYearsToStepUp: number;
+  totalGraduates: number;
   graduates: PlayerCareerSummary[];
+}
+
+export interface PathwayDetail {
+  pathway: PathwayDefinition;
+  graduatesPage: PaginatedResult<PlayerCareerSummary>;
 }
 
 export interface FeederRankingEntry {
@@ -222,9 +377,13 @@ export interface FeederRankingEntry {
 
 export interface U19CohortSummary {
   year: number;
+  gender: Gender;
+  competitionSlug: string;
+  competitionName: string;
   hostCountry: string;
   winner: string;
-  players: PlayerRecord[];
+  totalPlayers: number;
+  players: PlayerCareerSummary[];
   testDebuts: number;
   internationalDebuts: number;
   iplWplGraduates: number;
@@ -239,13 +398,20 @@ export interface SearchResults {
 }
 
 export interface SiteStats {
-  dataBackend: 'postgres' | 'pilot-seed';
+  dataBackend: 'postgres' | 'seed';
   totalPlayers: number;
   indexablePlayers: number;
   totalCompetitions: number;
+  totalCompetitionSeasons: number;
   totalTeams: number;
   totalNations: number;
+  totalSchools: number;
+  totalCities: number;
+  totalU19Cohorts: number;
   totalStints: number;
+  careerArchiveRows: number;
+  careerArchivePlayers: number;
+  totalHonors: number;
   allFormatCount: number;
   globetrotterCount: number;
   associateCount: number;
@@ -259,19 +425,72 @@ export interface GlossaryTerm {
   pathwayRelevance: string;
 }
 
-export interface PlayerFilterOptions {
-  format?: 'all' | 'all_format' | 'test' | 'odi' | 't20i' | 'franchise_t20' | 'associate';
+export type PlayerSortOption = 'matches' | 'runs' | 'wickets' | 'name' | 'recent';
+
+export interface PlayerFilterOptions extends PaginationOptions {
+  format?:
+    | 'all'
+    | 'all_format'
+    | 'test'
+    | 'odi'
+    | 't20i'
+    | 'first_class'
+    | 'list_a'
+    | 'franchise_t20'
+    | 'domestic_t20'
+    | 'associate';
+  gender?: 'all' | 'men' | 'women';
+  role?: 'all' | PlayerRole;
+  nation?: string;
+  tier?: 'all' | 'A' | 'B' | 'C';
+  q?: string;
+  sort?: PlayerSortOption;
+}
+
+export type PaginatedPlayers = PaginatedResult<PlayerCareerSummary>;
+
+export interface TeamFilterOptions extends PaginationOptions {
+  allowedTypes?: TeamType[];
+  type?: 'all' | TeamType;
+  country?: string;
+  q?: string;
+}
+
+export interface SchoolFilterOptions extends PaginationOptions {
+  country?: string;
+  type?: 'all' | 'school' | 'university';
+  q?: string;
+}
+
+export interface CityFilterOptions extends PaginationOptions {
+  country?: string;
+  q?: string;
+}
+
+export interface HonorFilterOptions extends PaginationOptions {
+  gender?: 'all' | 'men' | 'women';
+  q?: string;
+}
+
+export interface NationDetailOptions extends PaginationOptions {
+  gender?: 'all' | 'men' | 'women';
+  format?: 'all' | CricketFormat;
+}
+
+export interface GlobetrotterFilterOptions extends PaginationOptions {
+  minLeagues?: number;
+  gender?: 'all' | 'men' | 'women';
+}
+
+export interface MultiFormatFilterOptions {
   gender?: 'all' | 'men' | 'women';
   page?: number;
+  dnPage?: number;
   pageSize?: number;
 }
 
-export interface PaginatedPlayers {
-  items: PlayerCareerSummary[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
+export interface ArchetypeFilterOptions extends PaginationOptions {
+  gender?: 'all' | 'men' | 'women';
 }
 
 export interface NationDirectoryEntry extends NationRecord {
@@ -322,6 +541,8 @@ export interface RelatedPlayerLink {
 
 export interface WomensCricketHubData {
   totalWomen: number;
+  allFormatWomenTotal: number;
+  globetrotterWomenTotal: number;
   allFormatWomen: PlayerCareerSummary[];
   globetrotterWomen: PlayerCareerSummary[];
   womensCompetitions: CompetitionRecord[];
@@ -343,7 +564,17 @@ export type LeaderboardFormat =
   | 'county'
   | 'shield';
 
-export type LeaderboardMetric = 'runs' | 'wickets' | 'matches' | 'dismissals';
+export type LeaderboardMetric =
+  | 'runs'
+  | 'wickets'
+  | 'matches'
+  | 'dismissals'
+  | 'batting_avg'
+  | 'bowling_avg'
+  | 'hundreds'
+  | 'fifties'
+  | 'five_wickets';
+
 export type LeaderboardEra = 'all' | '2020s' | '2010s' | '2000s' | 'pre2000';
 
 export interface LeaderboardOptions {
@@ -351,6 +582,7 @@ export interface LeaderboardOptions {
   metric?: LeaderboardMetric;
   gender?: 'all' | 'men' | 'women';
   era?: LeaderboardEra;
+  nation?: string;
   limit?: number;
 }
 
@@ -363,8 +595,16 @@ export interface LeaderboardEntry {
   gender: Gender;
   role: PlayerRole;
   matches: number;
+  inningsBatted: number;
   runs: number;
+  battingAvg?: number;
+  strikeRate?: number;
+  hundreds: number;
+  fifties: number;
   wickets: number;
+  bowlingAvg?: number;
+  economy?: number;
+  fiveWickets: number;
   dismissals: number;
   firstYear?: number;
   lastYear?: number;
@@ -387,7 +627,7 @@ export interface CityDirectoryEntry {
 
 export interface CityDetail {
   entry: CityDirectoryEntry;
-  players: PlayerCareerSummary[];
+  players: PaginatedResult<PlayerCareerSummary>;
   localSchoolsAndClubs: TeamRecord[];
 }
 
@@ -436,6 +676,7 @@ export interface TeamSeasonSquad {
   competitionSlug: string;
   competitionName: string;
   competitionShortName: string;
+  format?: CricketFormat;
   players: SeasonPlayerStat[];
 }
 
@@ -464,7 +705,7 @@ export interface ArchetypeSummary {
 
 export interface ArchetypeDetail {
   archetype: ArchetypeSummary;
-  players: PlayerCareerSummary[];
+  players: PaginatedResult<PlayerCareerSummary>;
 }
 
 export interface SharedTeammateStint {
@@ -483,10 +724,67 @@ export interface ComparisonInsights {
   sharedU19Years: number[];
 }
 
+export type SearchEntityType =
+  | 'all'
+  | 'player'
+  | 'competition'
+  | 'team'
+  | 'school'
+  | 'nation'
+  | 'city';
+
+export interface TypeaheadSearchOptions {
+  type?: SearchEntityType;
+  limit?: number;
+}
+
 export interface TypeaheadItem {
-  type: 'player' | 'competition' | 'team' | 'school' | 'nation' | 'city';
+  type: Exclude<SearchEntityType, 'all'>;
+  slug: string;
   label: string;
   sublabel: string;
   href: string;
 }
 
+export interface PlayerCsvCursor {
+  lastTotalMatches: number;
+  lastSlug: string;
+}
+
+export interface PlayerCsvExportRow extends PlayerCareerSummary {
+  birthDate?: string;
+  birthRegion?: string;
+  cricsheetId?: string;
+  wikidataId?: string;
+  cricinfoId?: string;
+  cricbuzzId?: string;
+  cricketArchiveId?: string;
+}
+
+export interface SitemapCounts {
+  indexablePlayers: number;
+  teamsAndClubs: number;
+  cities: number;
+}
+
+export interface CompetitionCoverageBreakdown {
+  fullStatsCount: number;
+  matchdaySheetsCount: number;
+  rosterOnlyCount: number;
+  plannedCount: number;
+  totalMatches: number;
+  totalSeasons: number;
+  firstYear?: number;
+  lastYear?: number;
+}
+
+export interface CoverageLedgerSummary {
+  full_stats: number;
+  matchday_sheets: number;
+  roster_only: number;
+  planned: number;
+  totalSeasons: number;
+  totalMatches: number;
+  fullStatsMatches: number;
+  perCompetition: Map<string, CompetitionCoverageBreakdown>;
+}

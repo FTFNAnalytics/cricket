@@ -29,7 +29,7 @@ export const GET: APIRoute = async ({ params, site }) => {
     tiles: [
       { label: 'Seasons Tracked', value: String(competition.seasons.length) },
       { label: 'Matches Indexed', value: totalMatches.toLocaleString('en-US') },
-      { label: 'Tracked Alumni', value: alumni.length.toLocaleString('en-US') },
+      { label: 'Tracked Alumni', value: alumni.total.toLocaleString('en-US') },
       { label: 'Pyramid Tier', value: `Tier ${competition.tierLevel}` },
     ],
     siteHost: host,

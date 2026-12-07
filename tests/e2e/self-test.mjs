@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runAuditScript, runCommand, runScraperTests } from './lib/cli.mjs';
@@ -1051,6 +1052,81 @@ await check('6.1 runAuditScript (read-only PGOPTIONS) and runScraperTests succee
     `npm run test:scrapers failed (exit=${scrapers.exitCode}): ${scrapers.stderr}`,
   );
 });
+
+// 7. Full 4-Tier Coverage Inventory Gate (TEST_INFRA.md § 5)
+await check(
+  '7.1 4-tier E2E suite inventory meets TEST_INFRA coverage thresholds & zero duplicate IDs',
+  async () => {
+    const runnerPath = path.join(E2E_DIR, 'run-e2e.mjs');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-list-inventory-'));
+    const jsonPath = path.join(tmpDir, 'inventory.json');
+    try {
+      const res = await runCommand(process.execPath, [
+        runnerPath,
+        '--list',
+        '--json',
+        jsonPath,
+      ]);
+      assert.equal(
+        res.exitCode,
+        0,
+        `expected --list --json exit 0, got ${res.exitCode} (stderr=${res.stderr})`,
+      );
+      assert.match(res.stdout, /Tier 1:/);
+      assert.match(res.stdout, /Tier 2:/);
+      assert.match(res.stdout, /Tier 3:/);
+      assert.match(res.stdout, /Tier 4:/);
+
+      assert.ok(fs.existsSync(jsonPath), `expected JSON inventory file at ${jsonPath}`);
+      const payload = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+
+      assert.deepEqual(
+        payload.config?.loadedTiers,
+        [1, 2, 3, 4],
+        `expected loadedTiers [1,2,3,4], got ${JSON.stringify(payload.config?.loadedTiers)}`,
+      );
+
+      const inv = payload.inventory;
+      assert.ok(inv && typeof inv === 'object', 'missing inventory payload');
+      const t1 = Number(inv.byTier?.['1'] ?? 0);
+      const t2 = Number(inv.byTier?.['2'] ?? 0);
+      const t3 = Number(inv.byTier?.['3'] ?? 0);
+      const t4 = Number(inv.byTier?.['4'] ?? 0);
+      const total = Number(inv.total ?? 0);
+
+      assert.ok(t1 >= 50, `Tier 1 count must be >= 50, got ${t1}`);
+      assert.ok(t2 >= 50, `Tier 2 count must be >= 50, got ${t2}`);
+      assert.ok(t3 >= 15, `Tier 3 count must be >= 15, got ${t3}`);
+      assert.ok(t4 >= 8, `Tier 4 count must be >= 8, got ${t4}`);
+      assert.ok(total >= 123, `Total test count must be >= 123, got ${total}`);
+      assert.equal(total, t1 + t2 + t3 + t4, 'inventory.total must equal sum of Tiers 1..4');
+
+      const features = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10'];
+      for (const tierKey of ['1', '2']) {
+        const byFeat = inv.byTierFeature?.[tierKey] || {};
+        for (const f of features) {
+          const count = Number(byFeat[f] ?? 0);
+          assert.ok(
+            count >= 5,
+            `Tier ${tierKey} feature ${f} count must be >= 5, got ${count}`,
+          );
+        }
+      }
+
+      assert.ok(Array.isArray(payload.tests), 'payload.tests must be an array');
+      assert.equal(payload.tests.length, total, 'payload.tests.length must equal inventory.total');
+      const seenIds = new Set();
+      for (const t of payload.tests) {
+        assert.ok(typeof t.id === 'string' && t.id.length > 0, `invalid test id: ${t.id}`);
+        assert.ok(!seenIds.has(t.id), `duplicate test ID detected: ${t.id}`);
+        seenIds.add(t.id);
+      }
+      assert.equal(seenIds.size, total, 'unique ID count must equal total');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  },
+);
 
 console.log(`\nSelf-Test Result: ${passed} passed, ${failed} failed.`);
 process.exit(failed === 0 ? 0 : 1);

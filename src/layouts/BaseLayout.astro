@@ -2,18 +2,31 @@
 import '../styles/global.css';
 import JsonLd from '../components/JsonLd.astro';
 import HeaderSearch from '../components/HeaderSearch.astro';
+import { getRepository } from '../lib/db';
+import { formatNumber } from '../lib/format';
 import { getSiteName, getSiteUrl } from '../lib/seo';
 
 interface Props {
   title: string;
   description: string;
   canonicalPath?: string;
+  prevPath?: string;
+  nextPath?: string;
   noindex?: boolean;
   ogImagePath?: string;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
 
-const { title, description, canonicalPath, noindex = false, ogImagePath, jsonLd } = Astro.props;
+const {
+  title,
+  description,
+  canonicalPath,
+  prevPath,
+  nextPath,
+  noindex = false,
+  ogImagePath,
+  jsonLd,
+} = Astro.props;
 const siteName = getSiteName();
 const siteUrl = getSiteUrl(Astro.site);
 const path = canonicalPath ?? Astro.url.pathname;
@@ -21,24 +34,48 @@ const canonicalUrl = `${siteUrl}${path === '/' ? '/' : path.replace(/\/$/, '')}`
 const ogImageUrl = ogImagePath ? `${siteUrl}${ogImagePath}` : undefined;
 const ga4Id = process.env.PUBLIC_GA4_ID || import.meta.env.PUBLIC_GA4_ID || '';
 
+let navStats = {
+  indexablePlayers: 0,
+  totalCompetitions: 0,
+  totalCompetitionSeasons: 0,
+  totalSchools: 0,
+  totalCities: 0,
+  totalNations: 0,
+  totalU19Cohorts: 0,
+};
+try {
+  const s = await getRepository().getSiteStats();
+  navStats = {
+    indexablePlayers: s.indexablePlayers,
+    totalCompetitions: s.totalCompetitions,
+    totalCompetitionSeasons: s.totalCompetitionSeasons,
+    totalSchools: s.totalSchools,
+    totalCities: s.totalCities,
+    totalNations: s.totalNations,
+    totalU19Cohorts: s.totalU19Cohorts,
+  };
+} catch {
+  // Keep layout resilient if a page renders during degraded DB state
+}
+
 const navGroups = [
   {
     label: 'Pathways',
     items: [
       { href: '/pathways', title: 'All Pathway Pipelines', sub: 'Ranji, Shield, County & SMAT → Test / IPL' },
-      { href: '/world-cup/u19', title: 'U19 World Cup Cohorts', sub: 'All 17 Men’s & Women’s cohorts (1998–2026)' },
+      { href: '/world-cup/u19', title: 'U19 World Cup Cohorts', sub: `${formatNumber(navStats.totalU19Cohorts)} Men’s & Women’s cohorts (1998–2026)` },
       { href: '/multi-format', title: 'Multi-Format & Dual-Nationals', sub: 'All-3-format internationals & 2-nation players' },
-      { href: '/associates', title: 'Associate Breakthroughs', sub: 'Nepal, USA, NED, NAM, SCO & AFG pipelines' },
+      { href: '/associates', title: 'Associate Breakthroughs', sub: 'Nepal, USA, NED, NAM, SCO, UAE & more' },
       { href: '/compare', title: 'Compare Players', sub: 'Side-by-side multi-format stat & teammate view' },
     ],
   },
   {
     label: 'Formats & Hubs',
     items: [
-      { href: '/leaderboards', title: 'All-Time & Format Leaderboards', sub: 'Runs, wickets, caps across eras & leagues' },
+      { href: '/leaderboards', title: 'All-Time & Format Leaderboards', sub: 'Runs, averages, wickets, 100s & 5w across eras' },
       { href: '/womens-cricket', title: 'Women’s Cricket Hub', sub: 'WPL, WBBL, WCPL, Hundred & U19 Women’s WC' },
       { href: '/globetrotters', title: 'T20 Globetrotters', sub: 'Multi-continent franchise passport rankings' },
-      { href: '/competitions', title: 'Competitions & Seasons', sub: '60 competitions & 830+ season scorecards' },
+      { href: '/competitions', title: 'Competitions & Seasons', sub: `${formatNumber(navStats.totalCompetitions)} competitions & ${formatNumber(navStats.totalCompetitionSeasons)} season scorecards` },
       { href: '/roles', title: 'Batting & Bowling Archetypes', sub: 'Keepers, wrist-spin, pace & format specialists' },
     ],
   },
@@ -46,19 +83,19 @@ const navGroups = [
     label: 'Feeders',
     items: [
       { href: '/feeder-rankings', title: 'Feeder Rankings', sub: 'Top domestic states, counties, clubs & schools' },
-      { href: '/schools', title: 'Schools & Universities', sub: '850+ cricket schools mapped to alumni' },
+      { href: '/schools', title: 'Schools & Universities', sub: `${formatNumber(navStats.totalSchools)} cricket schools & universities mapped` },
       { href: '/clubs', title: 'Grade Clubs & Academies', sub: 'Sydney, Melbourne, UK & Mumbai grassroots' },
-      { href: '/cities', title: 'Birthplace Talent Factories', sub: '1,500+ cricket cities & local origin hubs' },
+      { href: '/cities', title: 'Birthplace Talent Factories', sub: `${formatNumber(navStats.totalCities)} verified birthplace cities & local hubs` },
       { href: '/teams', title: 'Teams & Franchises', sub: 'Year-by-year rosters & title histories' },
     ],
   },
   {
     label: 'Archives',
     items: [
-      { href: '/players', title: 'Players Directory', sub: '14,200+ indexed Cricsheet career profiles' },
-      { href: '/nations', title: '120+ ICC Nations', sub: 'Full Members & Associate talent pyramids' },
-      { href: '/honors', title: 'Honors & Champions', sub: 'World Cups, IPL/WPL titles, Wisden & HoF' },
-      { href: '/coverage', title: 'Coverage Ledger', sub: 'Explicit full_stats / roster_only audit' },
+      { href: '/players', title: 'Players Directory', sub: `${formatNumber(navStats.indexablePlayers)} indexed career profiles` },
+      { href: '/nations', title: `${formatNumber(navStats.totalNations)} ICC Nations`, sub: '12 Full Members & global Associate pyramids' },
+      { href: '/honors', title: 'Honors & Champions', sub: 'World Cups, IPL/WPL titles, Caps, Wisden & HoF' },
+      { href: '/coverage', title: 'Coverage Ledger', sub: 'Explicit 4-status coverage & archive audit' },
       { href: '/glossary', title: 'Glossary & Methodology', sub: 'Cricket terms, evidence tiers & open sources' },
     ],
   },
@@ -72,6 +109,8 @@ const navGroups = [
     <title>{title} | {siteName}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonicalUrl} />
+    {prevPath && <link rel="prev" href={`${siteUrl}${prevPath}`} />}
+    {nextPath && <link rel="next" href={`${siteUrl}${nextPath}`} />}
     {noindex && <meta name="robots" content="noindex,follow" />}
     <meta property="og:title" content={`${title} | ${siteName}`} />
     <meta property="og:description" content={description} />
@@ -209,7 +248,7 @@ const navGroups = [
           <a href="/terms">Terms</a>
         </div>
         <div>
-          Open Cricket Data Attribution: Match &amp; people records grounded in <a href="https://cricsheet.org" style="color: #C89B3C;">Cricsheet.org</a> (CC-BY 4.0), Wikidata (CC0), and official national board archives. Zero fabricated totals or silent homonym merges.
+          Open Cricket Data Attribution: Match, identity &amp; career archive records grounded in <a href="https://cricsheet.org" style="color: #C89B3C;">Cricsheet.org</a> (CC-BY 4.0), <a href="https://www.wikidata.org" style="color: #C89B3C;">Wikidata</a> (CC0), <a href="https://en.wikipedia.org" style="color: #C89B3C;">Wikipedia / Wikimedia</a> (CC-BY-SA 4.0), and official national board archives. Zero fabricated totals or silent homonym merges.
         </div>
       </div>
     </footer>

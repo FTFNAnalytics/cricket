@@ -2,47 +2,97 @@
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import Badge from '../../../components/Badge.astro';
 import { getRepository } from '../../../lib/db';
+import { formatNumber } from '../../../lib/format';
 import { buildDatasetJsonLd, getSiteUrl } from '../../../lib/seo';
 
 const repo = getRepository();
 const cohorts = await repo.listU19Cohorts();
+const mensCohorts = cohorts.filter((c) => c.gender === 'men');
+const womensCohorts = cohorts.filter((c) => c.gender === 'women');
+
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildDatasetJsonLd(
   siteUrl,
   'ICC U19 World Cup Conversion Tracker',
-  'Tracks which ICC Under-19 Cricket World Cup cohorts produced the most Test captains, international caps, and IPL/WPL stars.',
+  'Tracks Men’s and Women’s ICC Under-19 Cricket World Cup cohorts and their progression into Test caps, senior internationals, and IPL/WPL franchises.',
   '/world-cup/u19',
 );
 ---
 <BaseLayout
   title="ICC U19 World Cup → International Conversion Tracker"
-  description="Track which U19 World Cup cohorts produced the most Test caps, international captains, and IPL/WPL franchise stars."
+  description="Track Men’s and Women’s U19 World Cup cohorts and see which editions produced the most Test caps, international captains, and IPL/WPL franchise stars."
   canonicalPath="/world-cup/u19"
   jsonLd={jsonLd}
 >
   <section class="hero">
-    <div class="hero-eyebrow">Youth-to-Apex Conversion Tracker</div>
+    <div class="hero-eyebrow">Youth-to-Apex Conversion Tracker · {mensCohorts.length} Men’s &amp; {womensCohorts.length} Women’s Cohorts</div>
     <h1>ICC U19 World Cup Cohorts</h1>
-    <p>Follow the graduates of global Under-19 World Cups from teenage showcases into Test leadership, ODI/T20 World Cups, and IPL/WPL stardom.</p>
-    <a class="btn btn-primary" href="/pathways/u19-world-cup-to-test">View U19 → Test Pipeline</a>
+    <p>Follow the graduates of Men’s and Women’s global Under-19 World Cups from teenage showcases into Test leadership, ODI/T20 World Cups, and IPL/WPL stardom.</p>
+    <div class="badge-row">
+      <a class="btn btn-primary" href="/pathways/u19-world-cup-to-test">View U19 → Test Pipeline</a>
+      <a class="btn btn-secondary" href="/womens-cricket">Women’s Cricket Hub</a>
+    </div>
   </section>
 
-  <section class="grid-2">
-    {cohorts.map((cohort) => (
-      <article class="card" style="margin-bottom: 0;">
-        <Badge variant="crimson">{cohort.year} · Host: {cohort.hostCountry}</Badge>
-        <h2 style="margin: 0.6rem 0 0.35rem;">
-          <a href={`/world-cup/u19/${cohort.year}`}>{cohort.year} ICC U19 World Cup Cohort</a>
-        </h2>
-        <p class="muted" style="margin: 0 0 0.75rem;">
-          Winner: <strong>{cohort.winner}</strong> · {cohort.testDebuts} Test Graduates · {cohort.iplWplGraduates} IPL/WPL Graduates
-        </p>
-        <div class="badge-row">
-          {cohort.players.map((p) => (
-            <a class="badge badge-green" href={`/players/${p.slug}`}>{p.fullName} ({p.nationalTeamCodes[0] ?? p.nationality})</a>
-          ))}
-        </div>
-      </article>
-    ))}
+  {womensCohorts.length > 0 && (
+    <section class="card">
+      <div class="section-header">
+        <h2>Women’s ICC U19 T20 World Cup Cohorts ({womensCohorts.length})</h2>
+        <Badge variant="gold">Women’s Youth Pathway</Badge>
+      </div>
+      <div class="grid-2">
+        {womensCohorts.map((cohort) => (
+          <article class="card-alt" style="margin-bottom: 0;">
+            <div class="badge-row">
+              <Badge variant="gold">Women’s U19 · {cohort.year}</Badge>
+              <Badge variant="slate">Host: {cohort.hostCountry}</Badge>
+            </div>
+            <h3 style="margin: 0.6rem 0 0.35rem;">
+              <a href={`/world-cup/u19/${cohort.year}?gender=women`}>{cohort.year} ICC Women’s U19 T20 World Cup Cohort</a>
+            </h3>
+            <p class="muted" style="margin: 0 0 0.75rem;">
+              Winner: <strong>{cohort.winner}</strong> · {formatNumber(cohort.totalPlayers)} Tracked Players · {formatNumber(cohort.internationalDebuts)} Senior Intl · {formatNumber(cohort.iplWplGraduates)} WPL/IPL
+            </p>
+            <div class="badge-row">
+              {cohort.players.map((p) => (
+                <a class="badge badge-green" href={`/players/${p.slug}`}>
+                  {p.fullName} ({p.nationalTeamCodes[0] ?? p.nationality})
+                </a>
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <section class="card">
+    <div class="section-header">
+      <h2>Men’s ICC U19 Cricket World Cup Cohorts ({mensCohorts.length})</h2>
+      <Badge variant="crimson">Men’s Youth Pathway</Badge>
+    </div>
+    <div class="grid-2">
+      {mensCohorts.map((cohort) => (
+        <article class="card-alt" style="margin-bottom: 0;">
+          <div class="badge-row">
+            <Badge variant="crimson">Men’s U19 · {cohort.year}</Badge>
+            <Badge variant="slate">Host: {cohort.hostCountry}</Badge>
+          </div>
+          <h3 style="margin: 0.6rem 0 0.35rem;">
+            <a href={`/world-cup/u19/${cohort.year}?gender=men`}>{cohort.year} ICC U19 World Cup Cohort</a>
+          </h3>
+          <p class="muted" style="margin: 0 0 0.75rem;">
+            Winner: <strong>{cohort.winner}</strong> · {formatNumber(cohort.totalPlayers)} Tracked Players · {formatNumber(cohort.testDebuts)} Test Graduates · {formatNumber(cohort.iplWplGraduates)} IPL/WPL
+          </p>
+          <div class="badge-row">
+            {cohort.players.map((p) => (
+              <a class="badge badge-green" href={`/players/${p.slug}`}>
+                {p.fullName} ({p.nationalTeamCodes[0] ?? p.nationality})
+              </a>
+            ))}
+          </div>
+        </article>
+      ))}
+    </div>
   </section>
 </BaseLayout>

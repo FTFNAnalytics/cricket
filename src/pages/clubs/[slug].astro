@@ -1,13 +1,16 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
 import { buildTeamJsonLd, getSiteUrl } from '../../lib/seo';
-import { formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
+import { formatNumber, formatRoleLabel, formatTeamTypeLabel } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
 
 const { slug } = Astro.params;
+const page = parsePageParam(Astro.url.searchParams.get('page'));
 const repo = getRepository();
-const data = slug ? await repo.getTeamBySlug(slug) : null;
+const data = slug ? await repo.getTeamBySlug(slug, { page, pageSize: 50 }) : null;
 
 if (!data) {
   return new Response('Club or school not found', { status: 404 });
@@ -16,13 +19,20 @@ if (!data) {
 const { team, alumni } = data;
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildTeamJsonLd(siteUrl, team, '/clubs');
-const testGraduates = alumni.filter((a) => a.testMatches > 0).length;
-const franchiseGraduates = alumni.filter((a) => a.franchiseT20Matches > 0).length;
+const prevPage = getPrevPage(alumni.page, alumni.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl(`/clubs/${team.slug}`, {}, prevPage) : undefined;
+const nextPath =
+  alumni.page < alumni.totalPages
+    ? buildPaginatedUrl(`/clubs/${team.slug}`, {}, alumni.page + 1)
+    : undefined;
 ---
 <BaseLayout
   title={`${team.name} — Where Their Talent Goes`}
   description={team.summary}
   canonicalPath={`/clubs/${team.slug}`}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={page > 1}
   ogImagePath={`/clubs/${team.slug}/og.png`}
   jsonLd={jsonLd}
 >
@@ -41,16 +51,15 @@ const franchiseGraduates = alumni.filter((a) => a.franchiseT20Matches > 0).lengt
     <p>{team.summary}</p>
     <div class="badge-row">
       <Badge variant="gold">Where Their Talent Goes</Badge>
-      <Badge variant="green">{testGraduates} Test Caps</Badge>
-      <Badge variant="crimson">{franchiseGraduates} Franchise T20 Pros</Badge>
+      <Badge variant="green">{formatNumber(alumni.total)} Tracked Alumni</Badge>
       {team.country && team.country !== 'Global' && (
         <a class="badge badge-slate" href={`/schools?country=${encodeURIComponent(team.country)}`}>
           More {team.country} Schools →
         </a>
       )}
       <a class="badge badge-slate" href="/feeder-rankings">Feeder Rankings →</a>
-      {alumni.length >= 2 && (
-        <a class="badge badge-gold" href={`/compare?p1=${alumni[0].slug}&p2=${alumni[1].slug}`}>
+      {alumni.items.length >= 2 && (
+        <a class="badge badge-gold" href={`/compare?a=${alumni.items[0].slug}&b=${alumni.items[1].slug}`}>
           Compare Top Alumni →
         </a>
       )}
@@ -58,38 +67,44 @@ const franchiseGraduates = alumni.filter((a) => a.franchiseT20Matches > 0).lengt
   </section>
 
   <section class="card">
-    <h2 style="margin-top: 0;">Where Their Talent Goes — Notable Graduates ({alumni.length})</h2>
-    {alumni.length === 0 ? (
+    <h2 style="margin-top: 0;">Where Their Talent Goes — Notable Graduates ({formatNumber(alumni.total)})</h2>
+    {alumni.total === 0 ? (
       <p class="muted">Origin links are being enriched via Wikidata and official Grade/School archives.</p>
     ) : (
-      <div class="table-wrap">
-        <table class="data-table responsive-table">
-          <thead>
-            <tr>
-              <th>Player</th>
-              <th>Role</th>
-              <th class="num">Test / ODI / T20I</th>
-              <th class="num">Franchise T20</th>
-              <th>Leagues</th>
-            </tr>
-          </thead>
-          <tbody>
-            {alumni.map((p) => (
+      <>
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
               <tr>
-                <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
-                <td data-label="Role">{formatRoleLabel(p.role)}</td>
-                <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
-                <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M</td>
-                <td data-label="Leagues">
-                  <div class="badge-row">
-                    {p.t20LeagueCodes.slice(0, 4).map((l) => <Badge variant="gold">{l}</Badge>)}
-                  </div>
-                </td>
+                <th>Player</th>
+                <th>Role</th>
+                <th class="num">Test / ODI / T20I</th>
+                <th class="num">Franchise T20</th>
+                <th class="num">All-Format Mat</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {alumni.items.map((p) => (
+                <tr>
+                  <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
+                  <td data-label="Role">{formatRoleLabel(p.role)}</td>
+                  <td class="num" data-label="Test / ODI / T20I">{p.testMatches} / {p.odiMatches} / {p.t20iMatches}</td>
+                  <td class="num" data-label="Franchise T20">{p.franchiseT20Matches} M ({p.distinctT20Leagues} Lgs)</td>
+                  <td class="num" data-label="All-Format Mat"><strong>{formatNumber(p.totalMatches)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pagination
+          basePath={`/clubs/${team.slug}`}
+          page={alumni.page}
+          totalPages={alumni.totalPages}
+          total={alumni.total}
+          pageSize={alumni.pageSize}
+          itemLabel="alumni"
+        />
+      </>
     )}
   </section>
 </BaseLayout>

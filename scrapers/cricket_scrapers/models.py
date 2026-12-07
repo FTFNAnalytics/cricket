@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
 
+from .normalize import is_valid_cricsheet_hex, is_valid_wikidata_qid
+
 CricketFormat = Literal[
     "test",
     "odi",
@@ -69,6 +71,7 @@ class PersonRecord:
     origin_school_slug: str | None = None
     source_url: str | None = None
     extra_external_ids: list[tuple[str, str]] = field(default_factory=list)
+    gender_verified: bool = False
 
     def iter_external_ids(self) -> list[tuple[str, str]]:
         """Return deduplicated (canonical_db_source_id, external_id) pairs across primary and extra keys."""
@@ -83,6 +86,14 @@ class PersonRecord:
             val = (raw_val or "").strip()
             if not db_src or not val:
                 continue
+            if db_src == "cricsheet":
+                val = val.lower()
+                if not is_valid_cricsheet_hex(val):
+                    continue
+            elif db_src == "wikidata":
+                val = val.upper()
+                if not is_valid_wikidata_qid(val):
+                    continue
             key = (db_src, val)
             if key not in seen:
                 seen.add(key)
@@ -174,6 +185,7 @@ class PlayerSeasonAggregate:
     run_outs: int = 0
     player_of_match: int = 0
     advanced_stats: dict[str, Any] = field(default_factory=dict)
+    wikidata_qid: str | None = None
 
     @property
     def batting_avg(self) -> float | None:
@@ -269,3 +281,95 @@ class HonorRecord:
     team_or_nation: str
     cap_number: int | None = None
     source_id: str = "cricsheet"
+    wikidata_qid: str | None = None
+
+
+ArchiveFormat = Literal[
+    "test",
+    "odi",
+    "t20i",
+    "first_class",
+    "list_a",
+    "franchise_t20",
+    "domestic_t20",
+    "t20_all",
+]
+ArchiveCoverageStatus = Literal["career_summary", "full_stats", "partial"]
+
+
+@dataclass(slots=True)
+class InfoboxEnrichmentRecord:
+    wikidata_qid: str
+    source_url: str
+    full_name: str | None = None
+    legal_full_name: str | None = None
+    batting_hand: str | None = None
+    bowling_style: str | None = None
+    role: PlayerRole | None = None
+    birth_date: date | None = None
+    birth_city: str | None = None
+    birth_region: str | None = None
+    gender: Gender | None = None
+    nationality: str | None = None
+    source_id: str = "wikipedia"
+
+
+@dataclass(slots=True)
+class CareerTotalsRecord:
+    wikidata_qid: str
+    format: ArchiveFormat
+    matches: int
+    innings_batted: int | None = None
+    not_outs: int | None = None
+    runs: int | None = None
+    highest_score: str | None = None
+    batting_avg: float | None = None
+    strike_rate: float | None = None
+    hundreds: int | None = None
+    fifties: int | None = None
+    balls_bowled: int | None = None
+    overs_bowled: float | None = None
+    runs_conceded: int | None = None
+    wickets: int | None = None
+    bowling_avg: float | None = None
+    economy: float | None = None
+    best_bowling: str | None = None
+    five_wickets: int | None = None
+    ten_wickets: int | None = None
+    catches: int | None = None
+    stumpings: int | None = None
+    coverage_status: ArchiveCoverageStatus = "career_summary"
+    source_id: str = "wikipedia"
+    source_url: str | None = None
+    as_of_date: date | None = None
+
+
+@dataclass(slots=True)
+class InfoboxClubStintRecord:
+    wikidata_qid: str
+    team_slug: str
+    team_name: str
+    team_type: str
+    country: str
+    competition_slug: str | None = None
+    start_year: int = 0
+    source_url: str | None = None
+
+
+@dataclass(slots=True)
+class InternationalCapRecord:
+    wikidata_qid: str
+    honor_type: Literal["test_cap", "odi_cap", "t20i_cap"]
+    team_or_nation: str
+    gender: Gender
+    cap_number: int
+    debut_year: int | None = None
+    source_id: str = "wikipedia"
+    source_url: str | None = None
+
+    @property
+    def canonical_title(self) -> str:
+        prefix = "W-" if self.gender == "women" else ""
+        label = {"test_cap": "Test", "odi_cap": "ODI", "t20i_cap": "T20I"}[self.honor_type]
+        return f"{self.team_or_nation} {prefix}{label} Cap"
+

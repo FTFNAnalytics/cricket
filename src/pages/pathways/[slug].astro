@@ -1,32 +1,55 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
 import { getRepository } from '../../lib/db';
 import { buildBreadcrumbJsonLd, buildDatasetJsonLd, getSiteUrl } from '../../lib/seo';
 import { formatNumber, formatRoleLabel } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
 
 const { slug } = Astro.params;
+const page = parsePageParam(Astro.url.searchParams.get('page'));
 const repo = getRepository();
-const pathway = slug ? await repo.getPathwayBySlug(slug) : null;
+const [detail, allCompetitions] = slug
+  ? await Promise.all([
+      repo.getPathwayBySlug(slug, { page, pageSize: 50 }),
+      repo.listCompetitions(),
+    ])
+  : [null, []];
 
-if (!pathway) {
+if (!detail) {
   return new Response('Pathway not found', { status: 404 });
 }
 
+const { pathway, graduatesPage } = detail;
+const competitionSlugs = new Set(allCompetitions.map((c) => c.slug));
+const hasFromComp = competitionSlugs.has(pathway.fromSlug);
+const hasToComp = competitionSlugs.has(pathway.toSlug);
+const basePath = `/pathways/${pathway.slug}`;
+const prevPage = getPrevPage(graduatesPage.page, graduatesPage.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl(basePath, {}, prevPage) : undefined;
+const nextPath =
+  graduatesPage.page < graduatesPage.totalPages
+    ? buildPaginatedUrl(basePath, {}, graduatesPage.page + 1)
+    : undefined;
+
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = [
-  buildDatasetJsonLd(siteUrl, pathway.headline, pathway.description, `/pathways/${pathway.slug}`),
+  buildDatasetJsonLd(siteUrl, pathway.headline, pathway.description, basePath),
   buildBreadcrumbJsonLd(siteUrl, [
     { name: 'Home', path: '/' },
     { name: 'Pathways', path: '/pathways' },
-    { name: pathway.headline, path: `/pathways/${pathway.slug}` },
+    { name: pathway.headline, path: basePath },
   ]),
 ];
 ---
 <BaseLayout
   title={pathway.headline}
   description={pathway.description}
-  canonicalPath={`/pathways/${pathway.slug}`}
+  canonicalPath={basePath}
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={page > 1}
   jsonLd={jsonLd}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -38,16 +61,24 @@ const jsonLd = [
     <h1>{pathway.headline}</h1>
     <p>{pathway.description}</p>
     <div class="badge-row">
-      <Badge variant="gold">{pathway.graduates.length} Verified Graduates</Badge>
+      <Badge variant="gold">{formatNumber(pathway.totalGraduates)} Verified Graduates</Badge>
       <Badge variant="green">Avg {pathway.avgYearsToStepUp} Years Step-Up</Badge>
     </div>
   </section>
 
   <section class="card">
     <div class="section-header">
-      <h2>Verified Pathway Graduates</h2>
+      <h2>Verified Pathway Graduates ({formatNumber(graduatesPage.total)})</h2>
       <div>
-        <a href={`/competitions/${pathway.fromSlug}`}>{pathway.fromName}</a> · <a href={`/competitions/${pathway.toSlug}`}>{pathway.toName}</a>
+        {hasFromComp ? (
+          <a href={`/competitions/${pathway.fromSlug}`}>{pathway.fromName}</a>
+        ) : (
+          <span>{pathway.fromName}</span>
+        )} · {hasToComp ? (
+          <a href={`/competitions/${pathway.toSlug}`}>{pathway.toName}</a>
+        ) : (
+          <span>{pathway.toName}</span>
+        )}
       </div>
     </div>
     <div class="table-wrap">
@@ -64,7 +95,7 @@ const jsonLd = [
           </tr>
         </thead>
         <tbody>
-          {pathway.graduates.map((p) => (
+          {graduatesPage.items.map((p) => (
             <tr>
               <td data-label="Player"><a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a></td>
               <td data-label="Nation">{p.nationality}</td>
@@ -78,5 +109,13 @@ const jsonLd = [
         </tbody>
       </table>
     </div>
+    <Pagination
+      basePath={basePath}
+      page={graduatesPage.page}
+      totalPages={graduatesPage.totalPages}
+      total={graduatesPage.total}
+      pageSize={graduatesPage.pageSize}
+      itemLabel="pathway graduates"
+    />
   </section>
 </BaseLayout>

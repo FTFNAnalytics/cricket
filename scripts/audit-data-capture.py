@@ -7,8 +7,22 @@ or range-season double-counting, zero domestic mdms/odms duplicate matches, full
 """
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 import sys
+
+_SCRAPERS_DIR = str(Path(__file__).resolve().parent.parent / "scrapers")
+if _SCRAPERS_DIR not in sys.path:
+    sys.path.insert(0, _SCRAPERS_DIR)
+
+from cricket_scrapers.normalize import (
+    CANONICAL_BATTING_HANDS,
+    CANONICAL_BOWLING_STYLES,
+    CANONICAL_CAP_NATION_ALIASES,
+    TEAM_CODE_TO_NATION,
+    TEAM_NAME_TO_CODE,
+)
 
 
 # Verified ground-truth flagship (slug, cricsheet_hex, cricinfo_key) triples
@@ -211,6 +225,23 @@ def main() -> int:
         for htype, cnt in cur.fetchall():
             honor_counts[htype] = cnt
             print(f"  {htype:26s}: {cnt:,}")
+        cur.execute(
+            """
+            SELECT honor_type, COUNT(*)
+            FROM player_honors
+            WHERE cap_number IS NOT NULL
+            GROUP BY 1 ORDER BY 2 DESC
+            """
+        )
+        numbered_cap_counts: dict[str, int] = {}
+        for htype, cnt in cur.fetchall():
+            numbered_cap_counts[htype] = cnt
+        print(
+            f"  {'numbered_caps_total':26s}: {sum(numbered_cap_counts.values()):,} "
+            f"(test={numbered_cap_counts.get('test_cap', 0):,}, "
+            f"odi={numbered_cap_counts.get('odi_cap', 0):,}, "
+            f"t20i={numbered_cap_counts.get('t20i_cap', 0):,})"
+        )
 
         # 6. Teams Breakdown by Type
         print("\n[6] Teams, Franchises, Grade Clubs & Schools by Type")
@@ -377,6 +408,7 @@ def main() -> int:
             SELECT COUNT(*)
             FROM persons p
             WHERE p.slug !~ '-[0-9a-f]{8}$'
+              AND p.slug !~ '-q[0-9]+$'
               AND p.slug <> 'unverified-stub-cricketer'
               AND NOT EXISTS (
                 SELECT 1 FROM person_external_ids e
@@ -923,6 +955,1103 @@ def main() -> int:
             rcnt = cur.fetchone()[0]
             if rcnt < 11:
                 failures.append(f"Season-disambiguated honor {req_title!r} has {rcnt} rows (expected >= 11)")
+
+        # 9.15 M3 Global Registry Scale, -q<num> Backing & Live-Verified Legends
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM persons p
+            WHERE p.slug ~ '-q[0-9]+$'
+              AND (
+                NOT EXISTS (
+                  SELECT 1 FROM person_external_ids w
+                  WHERE w.person_id = p.id AND w.source_id = 'wikidata'
+                )
+                OR NOT EXISTS (
+                  SELECT 1 FROM person_external_ids e
+                  WHERE e.person_id = p.id AND e.source_id IN ('cricinfo_key', 'cricketarchive_key')
+                )
+              )
+            """
+        )
+        unbacked_q_slugs = cur.fetchone()[0]
+        print(
+            f"  M3 Global Registry scale       : persons={totals['persons']:,} "
+            f"wikidata={ext_counts.get('wikidata', 0):,} cricinfo={ext_counts.get('cricinfo_key', 0):,} "
+            f"ca={ext_counts.get('cricketarchive_key', 0):,} (unbacked -q: {unbacked_q_slugs})"
+        )
+        if totals["persons"] < 40000:
+            failures.append(f"M3 persons count ({totals['persons']}) < 40,000")
+        if ext_counts.get("wikidata", 0) < 35000:
+            failures.append(f"M3 wikidata external IDs ({ext_counts.get('wikidata', 0)}) < 35,000")
+        if ext_counts.get("cricinfo_key", 0) < 35000:
+            failures.append(f"M3 cricinfo_key external IDs ({ext_counts.get('cricinfo_key', 0)}) < 35,000")
+        if ext_counts.get("cricketarchive_key", 0) < 19000:
+            failures.append(f"M3 cricketarchive_key external IDs ({ext_counts.get('cricketarchive_key', 0)}) < 19,000")
+        if unbacked_q_slugs != 0:
+            failures.append(f"Found {unbacked_q_slugs} -q<num> persons missing wikidata or (cricinfo_key|cricketarchive_key)")
+
+        m3_legends = (
+            ("Don Bradman", "Q313591", "Australia"),
+            ("Garfield Sobers", "Q981485", "West Indies"),
+            ("Viv Richards", "Q738016", "West Indies"),
+            ("Sunil Gavaskar", "Q558182", "India"),
+            ("Kapil Dev", "Q558189", "India"),
+            ("Imran Khan", "Q155164", "Pakistan"),
+            ("Betty Wilson", "Q4899016", "Australia"),
+            ("Rachael Heyhoe Flint", "Q336274", "England"),
+            ("Sachin Tendulkar", "Q9488", "India"),
+        )
+        legends_ok = 0
+        for lname, lqid, lnat in m3_legends:
+            cur.execute(
+                """
+                SELECT p.slug, p.full_name, p.birth_date, p.nationality
+                FROM persons p
+                JOIN person_external_ids pei ON pei.person_id = p.id
+                WHERE pei.source_id = 'wikidata' AND pei.external_id = %s
+                """,
+                (lqid,),
+            )
+            lrow = cur.fetchone()
+            if not lrow or lrow[2] is None or lrow[3] != lnat or lrow[1].startswith("Q"):
+                failures.append(
+                    f"M3 Legend spot-check failed for {lname} ({lqid}): got {lrow}, expected nationality={lnat!r} + non-NULL DOB"
+                )
+            else:
+                legends_ok += 1
+        print(f"  M3 Legends spot-check          : {legends_ok}/{len(m3_legends)} verified")
+
+        # 9.16 M3 Biographical Enrichment, Gender, Zero-Fabrication Nationality & Name Expansion
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM persons
+            WHERE nationality IN (
+              'United Kingdom of Great Britain and Ireland',
+              'Kingdom of Great Britain',
+              'Kingdom of the Netherlands',
+              'Kingdom of Denmark',
+              'People''s Republic of China',
+              'United States of America',
+              'Swaziland',
+              'British Raj',
+              'West Indies Federation',
+              'Australasia at the Olympics'
+            )
+               OR nationality ILIKE '%at the olympics%'
+            """
+        )
+        umbrella_aliases = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM persons
+            WHERE full_name ~* '\\([^)]*cricketer[^)]*\\)'
+            """
+        )
+        cricketer_paren_names = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM persons p
+            WHERE p.nationality = 'United Kingdom'
+              AND (
+                CARDINALITY(p.national_team_codes) > 0
+                OR EXISTS (
+                  SELECT 1
+                  FROM (
+                    SELECT ps.person_id
+                    FROM player_seasons ps
+                    JOIN teams t ON t.id = ps.team_id
+                    WHERE ps.person_id = p.id
+                      AND t.country IN ('England', 'Scotland', 'Ireland', 'Wales')
+                    GROUP BY ps.person_id
+                    HAVING COUNT(DISTINCT t.country) = 1
+                  ) sub
+                )
+              )
+            """
+        )
+        resolvable_uk = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM mv_player_career_summary
+            WHERE is_indexable AND nationality = 'United Kingdom'
+            """
+        )
+        indexable_uk = cur.fetchone()[0]
+        print(
+            f"  M3 Bio & Nationality           : dob={totals['with_dob']:,} bp={totals['with_birthplace']:,} "
+            f"region={bio_stats['with_birth_region']:,} women={totals['women']:,} "
+            f"umbrella_aliases={umbrella_aliases} paren_names={cricketer_paren_names} "
+            f"resolvable_uk={resolvable_uk} indexable_uk={indexable_uk} total_uk={bio_stats['uk_nationality_split']:,}"
+        )
+        if totals["with_dob"] < 30000:
+            failures.append(f"M3 with_dob ({totals['with_dob']}) < 30,000")
+        if totals["with_birthplace"] < 20000:
+            failures.append(f"M3 with_birthplace ({totals['with_birthplace']}) < 20,000")
+        if bio_stats["with_birth_region"] < 10000:
+            failures.append(f"M3 with_birth_region ({bio_stats['with_birth_region']}) < 10,000")
+        if totals["women"] < 4500:
+            failures.append(f"M3 women ({totals['women']}) < 4,500")
+        if umbrella_aliases != 0:
+            failures.append(f"Found {umbrella_aliases} un-normalized political/Olympic/WI-Federation nationalities (expected 0)")
+        if cricketer_paren_names != 0:
+            failures.append(f"Found {cricketer_paren_names} persons with '(cricketer...)' parentheticals in full_name (expected 0)")
+        if resolvable_uk != 0:
+            failures.append(f"Found {resolvable_uk} 'United Kingdom' persons with resolvable sub-nation evidence (expected 0)")
+        if indexable_uk > 15:
+            failures.append(f"Indexable 'United Kingdom' persons ({indexable_uk}) > 15")
+        if bio_stats["uk_nationality_split"] >= 3000:
+            failures.append(f"Total residual 'United Kingdom' persons ({bio_stats['uk_nationality_split']}) >= 3,000")
+
+        cur.execute("SELECT full_name FROM persons WHERE slug = 'sr-tendulkar-d2c2b2d5'")
+        st_row = cur.fetchone()
+        if not st_row or st_row[0] != "Sachin Tendulkar":
+            failures.append(f"Abbreviated name expansion check failed for sr-tendulkar-d2c2b2d5: got {st_row}, expected ('Sachin Tendulkar',)")
+
+        # 9.17 M3 Deterministic Identity Resolution & Collision Queue (entity_resolution_queue)
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM entity_resolution_queue
+            WHERE status = 'pending' AND notes IS NOT NULL AND notes <> ''
+            """
+        )
+        erq_pending_valid = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM (
+              SELECT source_id, COALESCE(external_id, '') AS ext, raw_name
+              FROM entity_resolution_queue
+              WHERE status = 'pending'
+              GROUP BY 1, 2, 3
+              HAVING COUNT(*) > 1
+            ) d
+            """
+        )
+        dup_pending_erq = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM person_external_ids
+            WHERE source_id = 'cricinfo_key' AND external_id = '1059030'
+            """
+        )
+        c1059030_cnt = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM person_external_ids pei
+            JOIN persons p ON p.id = pei.person_id
+            WHERE p.slug = 'abdul-malik-b3218c80' AND pei.source_id = 'wikidata'
+            """
+        )
+        abdul_wd = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM persons
+            WHERE full_name ~ '^Q[0-9]+$' OR full_name LIKE 'Player %'
+            """
+        )
+        placeholder_names = cur.fetchone()[0]
+        print(
+            f"  M3 Resolver & ERQ              : pending={erq_pending_valid} dup_pending={dup_pending_erq} "
+            f"1059030_rows={c1059030_cnt} abdul_wd={abdul_wd} placeholders={placeholder_names}"
+        )
+        if erq_pending_valid < 1:
+            failures.append("entity_resolution_queue has 0 pending rows with notes (expected >= 1 for live Wikidata collisions)")
+        if dup_pending_erq != 0:
+            failures.append(f"Found {dup_pending_erq} duplicate pending rows in entity_resolution_queue (expected 0)")
+        if c1059030_cnt > 1:
+            failures.append(f"cricinfo_key='1059030' has {c1059030_cnt} external ID rows (expected <= 1)")
+        if abdul_wd != 0:
+            failures.append(f"abdul-malik-b3218c80 was silently linked to {abdul_wd} wikidata QID despite multi-QID collision 1059030")
+        if placeholder_names != 0:
+            failures.append(f"Found {placeholder_names} persons with Q-ID or 'Player %' placeholder names")
+
+        # 9.18 M3 Expanded P69 Schools, P54 Domestic/Clubs & Zero roster_only Fabrication
+        fc_counties = (
+            "yorkshire", "lancashire", "surrey", "middlesex", "kent", "essex",
+            "somerset", "warwickshire", "hampshire", "sussex", "nottinghamshire",
+            "derbyshire", "leicestershire", "northamptonshire", "worcestershire",
+            "gloucestershire", "glamorgan", "durham",
+        )
+        cur.execute("SELECT COUNT(*) FROM teams WHERE slug = ANY(%s)", (list(fc_counties),))
+        fc_present = cur.fetchone()[0]
+        cur.execute(
+            "SELECT COUNT(*) FROM teams WHERE slug = ANY(%s)",
+            ([f"{c}-county-cricket-club" for c in fc_counties],),
+        )
+        fc_dups = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM teams t_long
+            JOIN teams t_short ON t_long.slug = t_short.slug || '-cricket-team'
+            WHERE EXISTS (
+              SELECT 1 FROM player_seasons ps
+              JOIN competitions c ON c.id = ps.competition_id
+              WHERE c.slug = 'ranji-trophy' AND ps.team_id IN (t_long.id, t_short.id)
+            )
+               OR t_short.slug IN (
+                 'mumbai', 'delhi', 'karnataka', 'tamil-nadu', 'gujarat', 'saurashtra',
+                 'vidarbha', 'punjab', 'bengal', 'baroda', 'maharashtra', 'haryana',
+                 'hyderabad', 'uttar-pradesh', 'rajasthan', 'madhya-pradesh', 'railways',
+                 'services', 'kerala', 'andhra', 'assam', 'jharkhand', 'odisha',
+                 'himachal-pradesh', 'jammu-and-kashmir', 'goa', 'tripura',
+                 'chhattisgarh', 'uttarakhand', 'chandigarh', 'puducherry', 'bihar', 'sikkim'
+               )
+            """
+        )
+        ranji_dup_teams = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competitions c ON c.id = ps.competition_id
+            JOIN teams t ON t.id = ps.team_id
+            WHERE c.slug = 'ranji-trophy'
+              AND (
+                t.slug LIKE '%-cricket-team'
+                OR t.slug LIKE 'pakistan-railways%'
+                OR t.slug LIKE 'central-punjab%'
+                OR t.slug LIKE 'southern-punjab%'
+              )
+            """
+        )
+        ranji_bad_stints = cur.fetchone()[0]
+        cur.execute("SELECT team_type FROM teams WHERE slug = 'northern-districts'")
+        nd_row = cur.fetchone()
+        cur.execute("SELECT COUNT(*) FROM teams WHERE slug LIKE 'northern-districts%' AND team_type = 'grade_club'")
+        nd_grade_dups = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM player_seasons
+            WHERE source_id = 'wikidata'
+              AND (matches <> 0 OR runs IS NOT NULL OR wickets IS NOT NULL OR advanced_stats <> '{}'::jsonb)
+            """
+        )
+        bad_wd_stints = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM player_seasons
+            WHERE source_id = 'icc_official' AND matches = 0
+              AND (
+                runs IS NOT NULL OR wickets IS NOT NULL OR innings_batted IS NOT NULL
+                OR overs_bowled IS NOT NULL OR catches IS NOT NULL OR stumpings IS NOT NULL
+              )
+            """
+        )
+        bad_icc_zero_stints = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM player_seasons
+            WHERE source_id = 'wikidata'
+              AND format IN ('test', 'odi', 't20i', 'franchise_t20')
+            """
+        )
+        bad_wd_fmts = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps_wd
+            JOIN competition_seasons cs_wd ON cs_wd.id = ps_wd.competition_season_id
+            WHERE ps_wd.source_id = 'wikidata'
+              AND cs_wd.coverage_status = 'roster_only'
+              AND EXISTS (
+                SELECT 1 FROM player_seasons ps_fs
+                JOIN competition_seasons cs_fs ON cs_fs.id = ps_fs.competition_season_id
+                WHERE ps_fs.person_id = ps_wd.person_id
+                  AND ps_fs.competition_id = ps_wd.competition_id
+                  AND ps_fs.team_id = ps_wd.team_id
+                  AND cs_fs.coverage_status = 'full_stats'
+              )
+            """
+        )
+        wd_fs_overlaps = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM teams
+            WHERE LOWER(name) ~ '(football club|rugby union|rugby football|a\\.f\\.c\\.|r\\.f\\.c\\.|f\\.c\\.$|\\mswans\\M|^list of )'
+            """
+        )
+        non_cricket_teams = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competitions c ON c.id = ps.competition_id
+            JOIN persons p ON p.id = ps.person_id
+            WHERE ps.source_id = 'wikidata' AND p.gender <> c.gender
+            """
+        )
+        wd_gender_mismatches = cur.fetchone()[0]
+        print(
+            f"  M3 Schools/Clubs/Roster Guard  : schools={totals['with_school']:,} clubs={totals['with_origin_club']:,} "
+            f"counties={fc_present}/18 (dups={fc_dups}) ranji_dups={ranji_dup_teams}/{ranji_bad_stints} "
+            f"nd_grade={nd_grade_dups} bad_wd={bad_wd_stints} bad_icc0={bad_icc_zero_stints} "
+            f"wd_fs_ovl={wd_fs_overlaps} bad_wd_fmts={bad_wd_fmts} wd_gender_mismatch={wd_gender_mismatches} "
+            f"non_cricket={non_cricket_teams}"
+        )
+        if totals["with_school"] < 4500:
+            failures.append(f"M3 with_school ({totals['with_school']}) < 4,500")
+        if totals["with_origin_club"] < 300:
+            failures.append(f"M3 with_origin_club ({totals['with_origin_club']}) < 300")
+        if fc_present != 18:
+            failures.append(f"Expected 18 canonical English FC county slugs, found {fc_present}")
+        if fc_dups != 0:
+            failures.append(f"Found {fc_dups} duplicate *-county-cricket-club rows for English FC counties")
+        if ranji_dup_teams != 0 or ranji_bad_stints != 0:
+            failures.append(
+                f"Found duplicate/misclassified Ranji teams ({ranji_dup_teams}) or stints ({ranji_bad_stints}) (expected 0)"
+            )
+        if not nd_row or nd_row[0] != "domestic_state" or nd_grade_dups != 0:
+            failures.append(
+                f"northern-districts team_type check failed: row={nd_row}, grade_club_dups={nd_grade_dups}"
+            )
+        if bad_wd_stints != 0:
+            failures.append(f"Found {bad_wd_stints} wikidata player_seasons with non-zero matches/stats or non-empty advanced_stats")
+        if bad_icc_zero_stints != 0:
+            failures.append(f"Found {bad_icc_zero_stints} icc_official 0-match player_seasons with non-NULL stat columns")
+        if bad_wd_fmts != 0:
+            failures.append(f"Found {bad_wd_fmts} wikidata roster_only stints in test/odi/t20i/franchise_t20")
+        if wd_fs_overlaps != 0:
+            failures.append(f"Found {wd_fs_overlaps} wikidata roster_only rows overlapping full_stats on (person_id, competition_id, team_id)")
+        if wd_gender_mismatches != 0:
+            failures.append(f"Found {wd_gender_mismatches} gender-mismatched source_id='wikidata' player_seasons rows (expected 0)")
+        if non_cricket_teams != 0:
+            failures.append(f"Found {non_cricket_teams} non-cricket football/rugby/AFL/meta-list teams in teams table")
+
+        # 9.19 M3 Expanded P166 Honors & U19 World Cups Refresh
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM (
+              SELECT person_id, honor_type, title
+              FROM player_honors
+              GROUP BY 1, 2, 3
+              HAVING COUNT(*) > 1
+            ) d
+            """
+        )
+        dup_honors = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM player_honors
+            WHERE title ILIKE '%Military Cross%'
+               OR title ILIKE '%Order of the British Empire%'
+               OR title ILIKE '%Rhodes Scholarship%'
+               OR title ILIKE '%Australian Football Hall of Fame%'
+               OR title ILIKE '%Knight Bachelor%'
+               OR title ILIKE '%Order of Australia%'
+               OR title ~* '\\m(MBE|OBE|CBE)\\M'
+            """
+        )
+        bad_civilian_honors = cur.fetchone()[0]
+        print(
+            f"  M3 Honors & U19                : wisden={honor_counts.get('wisden_five', 0):,} "
+            f"hof={honor_counts.get('hall_of_fame', 0):,} u19={honor_counts.get('u19_world_cup', 0):,} "
+            f"dups={dup_honors} forbidden_civilian={bad_civilian_honors}"
+        )
+        if honor_counts.get("wisden_five", 0) < 600:
+            failures.append(f"M3 wisden_five honors ({honor_counts.get('wisden_five', 0)}) < 600")
+        if honor_counts.get("hall_of_fame", 0) < 25:
+            failures.append(f"M3 hall_of_fame honors ({honor_counts.get('hall_of_fame', 0)}) < 25")
+        if honor_counts.get("u19_world_cup", 0) < 1800:
+            failures.append(f"M3 u19_world_cup honors ({honor_counts.get('u19_world_cup', 0)}) < 1,800")
+        if dup_honors != 0:
+            failures.append(f"Found {dup_honors} duplicate (person_id, honor_type, title) rows in player_honors")
+        if bad_civilian_honors != 0:
+            failures.append(f"Found {bad_civilian_honors} forbidden non-cricket/military/civilian honors in player_honors")
+
+        # 9.20 M3 Associate Nations Coverage, Zero Code Collisions & enwiki Sitelinks Handoff File
+        cur.execute(
+            """
+            SELECT code, COUNT(DISTINCT person_id)
+            FROM mv_player_career_summary, UNNEST(national_team_codes) AS code
+            GROUP BY code
+            """
+        )
+        mv_code_counts = {row[0]: row[1] for row in cur.fetchall()}
+        distinct_team_codes = len(mv_code_counts)
+
+        cur.execute(
+            """
+            SELECT code, COUNT(DISTINCT p.id)
+            FROM persons p, UNNEST(p.national_team_codes) AS code
+            GROUP BY code
+            """
+        )
+        person_code_counts = {row[0]: row[1] for row in cur.fetchall()}
+        unmapped_db_codes = sorted(c for c in person_code_counts if c not in TEAM_CODE_TO_NATION)
+
+        # Verify every international national_team in player_seasons maps to a canonical code in TEAM_NAME_TO_CODE
+        # and every player's national_team_codes exactly matches the canonical code set of their intl teams (0 collisions)
+        cur.execute(
+            """
+            SELECT p.id, p.national_team_codes, ARRAY_AGG(DISTINCT t.name ORDER BY t.name)
+            FROM player_seasons ps
+            JOIN teams t ON t.id = ps.team_id
+            JOIN persons p ON p.id = ps.person_id
+            WHERE ps.format IN ('test', 'odi', 't20i')
+              AND t.team_type = 'national_team'
+              AND t.name NOT ILIKE '%XI%'
+              AND t.name NOT ILIKE '%U19%'
+            GROUP BY p.id, p.national_team_codes
+            """
+        )
+        unmapped_intl_teams: set[str] = set()
+        code_collision_players = 0
+        for _pid, p_codes, team_names in cur.fetchall():
+            expected_codes: set[str] = set()
+            for tname in team_names:
+                mapped = TEAM_NAME_TO_CODE.get(tname)
+                if not mapped:
+                    unmapped_intl_teams.add(tname)
+                else:
+                    expected_codes.add(mapped)
+            if set(p_codes or []) != expected_codes:
+                code_collision_players += 1
+
+        required_assoc_codes = (
+            "BEL", "BLZ", "CAM", "CIV", "CMR", "COK", "CRC", "FLK", "IRN",
+            "MAL", "MGL", "MLI", "MLT", "ROU", "SHN", "SRB", "SVN", "TCA",
+            "TIM", "TUR", "UZB", "ZAM",
+        )
+        zero_required_assoc = [c for c in required_assoc_codes if person_code_counts.get(c, 0) == 0]
+        print(
+            f"  M3 Distinct national_team_codes: {distinct_team_codes:,} (MUST BE >= 90; "
+            f"unmapped_codes={len(unmapped_db_codes)} unmapped_teams={len(unmapped_intl_teams)} "
+            f"code_collisions={code_collision_players} missing_req_assoc={len(zero_required_assoc)})"
+        )
+        if distinct_team_codes < 90:
+            failures.append(f"Distinct national_team_codes ({distinct_team_codes}) < 90")
+        if unmapped_db_codes:
+            failures.append(f"Found unmapped national_team_codes in persons: {unmapped_db_codes}")
+        if unmapped_intl_teams:
+            failures.append(f"Found international national_team names absent from TEAM_NAME_TO_CODE: {sorted(unmapped_intl_teams)}")
+        if code_collision_players != 0:
+            failures.append(
+                f"Found {code_collision_players} players whose national_team_codes diverge from canonical international team codes (collision/stale code)"
+            )
+        if zero_required_assoc:
+            failures.append(f"Required canonical Associate codes have 0 players in DB: {zero_required_assoc}")
+
+        cache_dir = Path(os.environ.get("CRICKET_CACHE_DIR") or (Path(__file__).resolve().parent.parent / ".raw_cache"))
+        sitelinks_file = cache_dir / "wikidata_enwiki_sitelinks.json"
+        if not sitelinks_file.is_file():
+            failures.append(f"Missing required M3 handoff artifact: {sitelinks_file}")
+        else:
+            try:
+                sl_data = json.loads(sitelinks_file.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                failures.append(f"Failed to parse {sitelinks_file}: {exc}")
+            else:
+                if not isinstance(sl_data, dict) or not isinstance(sl_data.get("sitelinks"), dict):
+                    failures.append(f"wikidata_enwiki_sitelinks.json invalid structure: expected object with dict 'sitelinks'")
+                else:
+                    sl_map = sl_data["sitelinks"]
+                    missing_legend_sl = [
+                        q for _, q, _ in m3_legends
+                        if not (isinstance(sl_map.get(q), str) and sl_map[q].strip())
+                    ]
+                    print(
+                        f"  M3 enwiki sitelinks handoff    : {len(sl_map):,} entries "
+                        f"(schema_v={sl_data.get('schema_version')}, missing_legends={len(missing_legend_sl)})"
+                    )
+                    if sl_data.get("schema_version") != 1 or len(sl_map) < 30000 or missing_legend_sl:
+                        failures.append(
+                            f"wikidata_enwiki_sitelinks.json invalid: count={len(sl_map)}, missing_legends={missing_legend_sl}"
+                        )
+
+        # 9.21 M4 Style Enrichment, Canonical Domain Compliance & Role Skew Fix
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM persons
+            WHERE batting_hand IS NOT NULL AND batting_hand <> ALL(%s)
+            """,
+            (sorted(CANONICAL_BATTING_HANDS),),
+        )
+        non_canon_bh = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM persons
+            WHERE bowling_style IS NOT NULL AND bowling_style <> ALL(%s)
+            """,
+            (sorted(CANONICAL_BOWLING_STYLES),),
+        )
+        non_canon_bs = cur.fetchone()[0]
+
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) FILTER (WHERE batting_hand ILIKE '%left%') AS left_hand_batters,
+              COUNT(*) FILTER (
+                WHERE bowling_style ILIKE '%legbreak%'
+                   OR bowling_style ILIKE '%wrist%'
+                   OR bowling_style ILIKE '%chinaman%'
+              ) AS wrist_leg_spinners,
+              COUNT(*) FILTER (
+                WHERE bowling_style ILIKE '%offbreak%'
+                   OR bowling_style ILIKE '%orthodox%'
+              ) AS finger_spinners,
+              COUNT(*) FILTER (WHERE bowling_style ILIKE '%fast%') AS express_pace
+            FROM persons
+            """
+        )
+        arch_lhb, arch_wrist, arch_finger, arch_pace = cur.fetchone()
+
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) FILTER (WHERE role = 'all_rounder') AS tot_ar,
+              COUNT(*) AS tot_all
+            FROM persons
+            """
+        )
+        tot_ar, tot_all = cur.fetchone()
+        tot_ar_pct = 100.0 * tot_ar / max(tot_all, 1)
+
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) AS idx_all,
+              COUNT(*) FILTER (WHERE role = 'all_rounder') AS idx_ar,
+              COUNT(*) FILTER (WHERE role = 'batter') AS idx_bat,
+              COUNT(*) FILTER (WHERE role = 'bowler') AS idx_bowl,
+              COUNT(*) FILTER (WHERE role = 'wicketkeeper') AS idx_wk
+            FROM mv_player_career_summary
+            WHERE is_indexable
+            """
+        )
+        idx_all, idx_ar, idx_bat, idx_bowl, idx_wk = cur.fetchone()
+        idx_ar_pct = 100.0 * idx_ar / max(idx_all, 1)
+
+        print(
+            f"  M4 Styles & Role Skew          : bh={bio_stats['with_batting_hand']:,} (bad={non_canon_bh}) "
+            f"bs={bio_stats['with_bowling_style']:,} (bad={non_canon_bs}) "
+            f"archetypes=[lhb={arch_lhb:,}, wrist={arch_wrist:,}, finger={arch_finger:,}, pace={arch_pace:,}] "
+            f"ar_pct=[idx={idx_ar_pct:.1f}%, tot={tot_ar_pct:.1f}%] "
+            f"idx_roles=[bat={idx_bat:,}, bowl={idx_bowl:,}, wk={idx_wk:,}]"
+        )
+        if bio_stats["with_batting_hand"] < 15000:
+            failures.append(f"M4 with_batting_hand ({bio_stats['with_batting_hand']}) < 15,000")
+        if bio_stats["with_bowling_style"] < 10000:
+            failures.append(f"M4 with_bowling_style ({bio_stats['with_bowling_style']}) < 10,000")
+        if non_canon_bh != 0:
+            failures.append(f"Found {non_canon_bh} non-canonical batting_hand values (expected 0)")
+        if non_canon_bs != 0:
+            failures.append(f"Found {non_canon_bs} non-canonical bowling_style values (expected 0)")
+        if arch_lhb < 2000 or arch_wrist < 500 or arch_finger < 2000 or arch_pace < 3000:
+            failures.append(
+                f"M4 archetypes.ts cohort floor failed: lhb={arch_lhb}, wrist={arch_wrist}, finger={arch_finger}, pace={arch_pace}"
+            )
+        if idx_ar_pct >= 35.0:
+            failures.append(f"M4 indexable all_rounder share ({idx_ar_pct:.1f}%) >= 35.0%")
+        if tot_ar_pct >= 45.0:
+            failures.append(f"M4 total all_rounder share ({tot_ar_pct:.1f}%) >= 45.0%")
+        if idx_bat < 8000 or idx_bowl < 8000 or idx_wk < 1800:
+            failures.append(f"M4 indexable specialist role floors failed: bat={idx_bat}, bowl={idx_bowl}, wk={idx_wk}")
+
+        role_spot_slugs = (
+            ("jm-vince-a15618fe", "batter"),
+            ("f-du-plessis-3355b542", "batter"),
+            ("mj-guptill-2be41edb", "batter"),
+            ("ir-bell-33155d1b", "batter"),
+            ("sr-tendulkar-d2c2b2d5", "batter"),
+            ("ms-dhoni-4a8a2e3b", "wicketkeeper"),
+            ("ra-jadeja-fe93fd9d", "all_rounder"),
+            ("dj-bravo-87e562a9", "all_rounder"),
+            ("rd-gaikwad-45a43fe2", "batter"),
+            ("khan-mohammad-af18f490", "bowler"),
+            ("gd-phillips-9a46c4e5", "all_rounder"),
+        )
+        for rslug, exp_role in role_spot_slugs:
+            cur.execute("SELECT role FROM persons WHERE slug = %s", (rslug,))
+            rrow = cur.fetchone()
+            if not rrow or rrow[0] != exp_role:
+                failures.append(f"M4 role spot-check failed for {rslug}: got {rrow}, expected {exp_role!r}")
+        cur.execute(
+            """
+            SELECT p.role FROM persons p
+            JOIN person_external_ids pei ON pei.person_id = p.id
+            WHERE pei.source_id = 'wikidata' AND pei.external_id = 'Q313591'
+            """
+        )
+        brad_role = cur.fetchone()
+        if not brad_role or brad_role[0] != "batter":
+            failures.append(f"M4 role spot-check failed for Don Bradman (Q313591): got {brad_role}, expected 'batter'")
+
+        # 9.22 M4 player_career_totals Archive Provenance, Zero Cross-Contamination & Legend Spot-Checks
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) FILTER (WHERE source_id = 'wikipedia') AS wiki_rows,
+              COUNT(DISTINCT person_id) FILTER (WHERE source_id = 'wikipedia') AS wiki_players,
+              COUNT(*) FILTER (WHERE as_of_date IS NULL) AS null_as_of,
+              COUNT(*) FILTER (
+                WHERE source_id = 'wikipedia'
+                  AND (source_url IS NULL OR source_url NOT LIKE 'https://en.wikipedia.org/wiki/%')
+              ) AS bad_url
+            FROM player_career_totals
+            """
+        )
+        pct_wiki_rows, pct_wiki_players, pct_null_as_of, pct_bad_url = cur.fetchone()
+        cur.execute(
+            """
+            WITH ps_runs AS (
+              SELECT person_id, COALESCE(SUM(runs), 0)::bigint AS sum_runs
+              FROM player_seasons
+              GROUP BY person_id
+            )
+            SELECT COUNT(*)
+            FROM mv_player_career_summary pcs
+            LEFT JOIN ps_runs pr ON pr.person_id = pcs.person_id
+            WHERE pcs.total_runs::bigint <> COALESCE(pr.sum_runs, 0)
+            """
+        )
+        run_cross_contam = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM mv_player_career_summary pcs
+            WHERE pcs.has_career_archive <> EXISTS (
+              SELECT 1 FROM player_career_totals pct WHERE pct.person_id = pcs.person_id
+            )
+            """
+        )
+        archive_flag_drift = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT is_indexable, evidence_tier, total_stints, has_career_archive
+            FROM mv_player_career_summary
+            WHERE slug = 'unverified-stub-cricketer'
+            """
+        )
+        m4_stub = cur.fetchone()
+        print(
+            f"  M4 Career Archive              : rows={pct_wiki_rows:,} players={pct_wiki_players:,} "
+            f"null_as_of={pct_null_as_of} bad_url={pct_bad_url} run_contam={run_cross_contam} "
+            f"flag_drift={archive_flag_drift} stub={m4_stub}"
+        )
+        if pct_wiki_rows < 25000 or pct_wiki_players < 15000:
+            failures.append(f"M4 player_career_totals below floor: rows={pct_wiki_rows}, players={pct_wiki_players}")
+        if pct_null_as_of != 0:
+            failures.append(f"Found {pct_null_as_of} player_career_totals rows with NULL as_of_date (expected 0)")
+        if pct_bad_url != 0:
+            failures.append(f"Found {pct_bad_url} wikipedia player_career_totals rows with invalid source_url (expected 0)")
+        if run_cross_contam != 0:
+            failures.append(f"Found {run_cross_contam} MV rows where total_runs diverged from SUM(player_seasons.runs)")
+        if archive_flag_drift != 0:
+            failures.append(f"Found {archive_flag_drift} MV rows where has_career_archive diverged from player_career_totals")
+        if m4_stub != (False, "D", 0, False):
+            failures.append(f"M4 unverified-stub-cricketer invariant violated: got {m4_stub}")
+
+        legend_archive_checks = (
+            ("Don Bradman", "Q313591", "test", {"matches": 52, "runs": 6996, "hundreds": 29}),
+            ("Sachin Tendulkar", "Q9488", "test", {"matches": 200, "runs": 15921, "hundreds": 51}),
+            ("Sachin Tendulkar", "Q9488", "odi", {"matches": 463, "runs": 18426, "hundreds": 49}),
+            ("Garfield Sobers", "Q981485", "test", {"matches": 93, "runs": 8032, "wickets": 235}),
+            ("Viv Richards", "Q738016", "test", {"matches": 121, "runs": 8540}),
+            ("Viv Richards", "Q738016", "odi", {"matches": 187, "runs": 6721}),
+            ("Sunil Gavaskar", "Q558182", "test", {"matches": 125, "runs": 10122, "hundreds": 34}),
+            ("Kapil Dev", "Q558189", "test", {"matches": 131, "runs": 5248, "wickets": 434}),
+            ("Imran Khan", "Q155164", "test", {"matches": 88, "runs": 3807, "wickets": 362}),
+            ("Betty Wilson", "Q4899016", "test", {"matches": 11, "runs": 862, "wickets": 68}),
+            ("Rachael Heyhoe Flint", "Q336274", "test", {"matches": 22, "runs": 1594}),
+            ("Rachael Heyhoe Flint", "Q336274", "odi", {"matches": 23, "runs": 643}),
+        )
+        for lname, qid, fmt, exp in legend_archive_checks:
+            cur.execute(
+                """
+                SELECT pct.matches, pct.runs, pct.hundreds, pct.wickets, pcs.is_indexable, pcs.has_career_archive
+                FROM person_external_ids pei
+                JOIN player_career_totals pct
+                  ON pct.person_id = pei.person_id AND pct.format = %s AND pct.source_id = 'wikipedia'
+                JOIN mv_player_career_summary pcs ON pcs.person_id = pei.person_id
+                WHERE pei.source_id = 'wikidata' AND pei.external_id = %s
+                """,
+                (fmt, qid),
+            )
+            arow = cur.fetchone()
+            if not arow:
+                failures.append(f"M4 archive legend missing: {lname} ({qid}) format={fmt}")
+                continue
+            actual = {"matches": arow[0], "runs": arow[1], "hundreds": arow[2], "wickets": arow[3]}
+            for k, v in exp.items():
+                if actual.get(k) != v:
+                    failures.append(f"M4 archive mismatch for {lname} ({qid}) {fmt}.{k}: got {actual.get(k)}, expected {v}")
+            if not arow[4] or not arow[5]:
+                failures.append(f"M4 archive legend MV flags failed for {lname} ({qid}): is_indexable={arow[4]}, has_career_archive={arow[5]}")
+
+        cur.execute(
+            """
+            SELECT p.slug, pct.format, pct.runs, pct.batting_avg
+            FROM persons p
+            JOIN player_career_totals pct
+              ON pct.person_id = p.id AND pct.source_id = 'wikipedia'
+            WHERE (p.slug = 'cs-delport-afa78c3a' AND pct.format = 't20_all')
+               OR (p.slug = 'mehedi-hasan-miraz-c58b0108' AND pct.format = 't20i')
+            """
+        )
+        num_spot_map = {(r[0], r[1]): (r[2], float(r[3]) if r[3] is not None else None) for r in cur.fetchall()}
+        delport_vals = num_spot_map.get(("cs-delport-afa78c3a", "t20_all"))
+        if not delport_vals or delport_vals[0] != 6055:
+            failures.append(f"M4 archive dot-thousands spot-check failed for cs-delport-afa78c3a (t20_all): got {delport_vals}, expected runs=6055")
+        miraz_vals = num_spot_map.get(("mehedi-hasan-miraz-c58b0108", "t20i"))
+        if not miraz_vals or miraz_vals[1] != 16.72:
+            failures.append(f"M4 archive comma-decimal spot-check failed for mehedi-hasan-miraz-c58b0108 (t20i): got {miraz_vals}, expected batting_avg=16.72")
+
+        # 9.23 M4 Official International Cap Numbers & Zero Duplicate Cap Honors
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) FILTER (WHERE cap_number IS NOT NULL) AS total_numbered,
+              COUNT(*) FILTER (WHERE cap_number IS NOT NULL AND honor_type = 'test_cap') AS test_numbered,
+              COUNT(*) FILTER (WHERE cap_number IS NOT NULL AND honor_type = 'odi_cap') AS odi_numbered,
+              COUNT(*) FILTER (WHERE cap_number IS NOT NULL AND honor_type = 't20i_cap') AS t20i_numbered,
+              COUNT(*) FILTER (WHERE cap_number IS NOT NULL AND cap_number <= 0) AS non_positive,
+              COUNT(*) FILTER (WHERE cap_number IS NOT NULL AND honor_type NOT IN ('test_cap','odi_cap','t20i_cap')) AS bad_type,
+              COUNT(*) FILTER (WHERE honor_type IN ('test_cap','odi_cap','t20i_cap') AND title ~ ' Cap #[0-9]+$') AS legacy_hash_rows
+            FROM player_honors
+            """
+        )
+        cap_tot, cap_test, cap_odi, cap_t20i, cap_nonpos, cap_badtype, cap_legacy_hash = cur.fetchone()
+
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM (
+              SELECT ph.honor_type, ph.team_or_nation, p.gender, ph.cap_number
+              FROM player_honors ph
+              JOIN persons p ON p.id = ph.person_id
+              WHERE ph.cap_number IS NOT NULL AND ph.team_or_nation IS NOT NULL
+              GROUP BY 1, 2, 3, 4
+              HAVING COUNT(DISTINCT ph.person_id) > 1
+            ) dup
+            """
+        )
+        dup_cap_collisions = cur.fetchone()[0]
+
+        alias_case_parts = [
+            f"WHEN '{k.replace(chr(39), chr(39)*2)}' THEN '{v.replace(chr(39), chr(39)*2)}'"
+            for k, v in sorted(CANONICAL_CAP_NATION_ALIASES.items())
+        ]
+        alias_case_sql = f"CASE team_or_nation {' '.join(alias_case_parts)} ELSE team_or_nation END"
+        cur.execute(
+            f"""
+            SELECT COUNT(*) FROM (
+              SELECT person_id, honor_type, {alias_case_sql} AS canon_nation
+              FROM player_honors
+              WHERE cap_number IS NOT NULL AND honor_type IN ('test_cap', 'odi_cap', 't20i_cap')
+              GROUP BY 1, 2, 3
+              HAVING COUNT(*) > 1
+            ) dup
+            """
+        )
+        dup_person_caps = cur.fetchone()[0]
+
+        print(
+            f"  M4 Official Cap Numbers        : total={cap_tot:,} (test={cap_test:,}, odi={cap_odi:,}, t20i={cap_t20i:,}) "
+            f"nonpos={cap_nonpos} bad_type={cap_badtype} legacy_hash={cap_legacy_hash} "
+            f"dup_cap_col={dup_cap_collisions} dup_person_cap={dup_person_caps}"
+        )
+        if cap_tot < 6000 or cap_test < 2000 or cap_odi < 2500 or cap_t20i < 1500:
+            failures.append(
+                f"M4 numbered cap coverage below floor: total={cap_tot}, test={cap_test}, odi={cap_odi}, t20i={cap_t20i}"
+            )
+        if cap_nonpos != 0 or cap_badtype != 0 or cap_legacy_hash != 0:
+            failures.append(
+                f"M4 cap_number hygiene failed: nonpos={cap_nonpos}, bad_type={cap_badtype}, legacy_hash={cap_legacy_hash}"
+            )
+        if dup_cap_collisions != 0:
+            failures.append(
+                f"Found {dup_cap_collisions} duplicate (honor_type, team_or_nation, gender, cap_number) collisions across distinct persons"
+            )
+        if dup_person_caps != 0:
+            failures.append(f"Found {dup_person_caps} duplicate numbered cap honors for same (person_id, honor_type, canonical_nation)")
+
+        cap_spot_by_qid = (
+            ("Don Bradman", "Q313591", "test_cap", "Australia", 124, 1928),
+            ("Sachin Tendulkar", "Q9488", "test_cap", "India", 187, 1989),
+            ("Sunil Gavaskar", "Q558182", "test_cap", "India", 128, None),
+            ("Garfield Sobers", "Q981485", "test_cap", "West Indies", 84, None),
+            ("Imran Khan", "Q155164", "test_cap", "Pakistan", 65, 1971),
+            ("Imran Khan", "Q155164", "odi_cap", "Pakistan", 12, 1974),
+            ("Betty Wilson", "Q4899016", "test_cap", "Australia", 25, None),
+            ("Rachael Heyhoe Flint", "Q336274", "test_cap", "England", 51, None),
+            ("Rachael Heyhoe Flint", "Q336274", "odi_cap", "England", 4, None),
+        )
+        for cname, qid, htype, nation, exp_cap, exp_yr in cap_spot_by_qid:
+            cur.execute(
+                """
+                SELECT ph.cap_number, ph.year
+                FROM person_external_ids pei
+                JOIN player_honors ph ON ph.person_id = pei.person_id
+                WHERE pei.source_id = 'wikidata' AND pei.external_id = %s
+                  AND ph.honor_type = %s AND ph.team_or_nation = %s
+                """,
+                (qid, htype, nation),
+            )
+            crow = cur.fetchone()
+            if not crow or crow[0] != exp_cap or (exp_yr is not None and crow[1] != exp_yr):
+                failures.append(
+                    f"M4 cap spot-check failed for {cname} ({qid} {htype}): got {crow}, expected cap={exp_cap} year={exp_yr}"
+                )
+
+        cap_spot_by_slug = (
+            ("virat-kohli", "test_cap", "India", 269),
+            ("jasprit-bumrah", "test_cap", "India", 290),
+            ("pat-cummins", "test_cap", "Australia", 423),
+            ("ma-starc-3fb19989", "test_cap", "Australia", 425),
+            ("paul-stirling", "test_cap", "Ireland", 9),
+            ("kagiso-rabada", "test_cap", "South Africa", 323),
+            ("r-sai-kishore-c7a995d3", "t20i_cap", "India", 108),
+        )
+        for cslug, htype, nation, exp_cap in cap_spot_by_slug:
+            cur.execute(
+                """
+                SELECT ph.cap_number
+                FROM persons p
+                JOIN player_honors ph ON ph.person_id = p.id
+                WHERE p.slug = %s AND ph.honor_type = %s AND ph.team_or_nation = %s
+                """,
+                (cslug, htype, nation),
+            )
+            crow = cur.fetchone()
+            if not crow or crow[0] != exp_cap:
+                failures.append(
+                    f"M4 flagship cap spot-check failed for {cslug} ({htype}): got {crow}, expected {exp_cap}"
+                )
+
+        # 9.24 M4 Wikipedia roster_only Club Stints Guardrails
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) AS wiki_ps_total,
+              COUNT(*) FILTER (
+                WHERE matches <> 0 OR runs IS NOT NULL OR wickets IS NOT NULL
+                   OR innings_batted IS NOT NULL OR overs_bowled IS NOT NULL
+                   OR catches IS NOT NULL OR stumpings IS NOT NULL
+                   OR advanced_stats <> '{}'::jsonb
+              ) AS bad_wiki_stats,
+              COUNT(*) FILTER (WHERE format IN ('test', 'odi', 't20i', 'franchise_t20')) AS bad_wiki_fmts
+            FROM player_seasons
+            WHERE source_id = 'wikipedia'
+            """
+        )
+        wiki_ps_total, bad_wiki_stats, bad_wiki_fmts = cur.fetchone()
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competitions c ON c.id = ps.competition_id
+            JOIN persons p ON p.id = ps.person_id
+            WHERE ps.source_id = 'wikipedia' AND p.gender <> c.gender
+            """
+        )
+        wiki_gender_mismatch = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps_w
+            WHERE ps_w.source_id = 'wikipedia'
+              AND EXISTS (
+                SELECT 1
+                FROM player_seasons ps_ex
+                JOIN competition_seasons cs_ex ON cs_ex.id = ps_ex.competition_season_id
+                WHERE ps_ex.person_id = ps_w.person_id
+                  AND ps_ex.competition_id = ps_w.competition_id
+                  AND ps_ex.team_id = ps_w.team_id
+                  AND cs_ex.coverage_status IN ('full_stats', 'matchday_sheets')
+              )
+            """
+        )
+        wiki_fs_ovl = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM player_seasons WHERE season_start_year <= 1800")
+        bad_sentinel_years = cur.fetchone()[0]
+        print(
+            f"  M4 Wikipedia Roster Guard      : stints={wiki_ps_total:,} bad_stats={bad_wiki_stats} "
+            f"bad_fmts={bad_wiki_fmts} gender_mismatch={wiki_gender_mismatch} fs_md_overlap={wiki_fs_ovl} "
+            f"sentinel_yr_le_1800={bad_sentinel_years}"
+        )
+        if bad_wiki_stats != 0:
+            failures.append(f"Found {bad_wiki_stats} wikipedia player_seasons with non-zero matches/stats or non-empty advanced_stats")
+        if bad_wiki_fmts != 0:
+            failures.append(f"Found {bad_wiki_fmts} wikipedia player_seasons in test/odi/t20i/franchise_t20")
+        if wiki_gender_mismatch != 0:
+            failures.append(f"Found {wiki_gender_mismatch} gender-mismatched source_id='wikipedia' player_seasons rows")
+        if wiki_fs_ovl != 0:
+            failures.append(f"Found {wiki_fs_ovl} wikipedia roster_only rows overlapping full_stats/matchday_sheets")
+        if bad_sentinel_years != 0:
+            failures.append(f"Found {bad_sentinel_years} player_seasons rows with sentinel season_start_year <= 1800")
+
+        # 9.25 M4 Zero Nationality & Gender Regressions
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM persons
+            WHERE nationality IN (
+              'india', 'PAKISTAN', 'English', 'Australian', 'South African',
+              'International XI', 'Young England', 'World XI', 'African XI', 'Asian XI',
+              'East Africa', 'Indies', 'St Kitts & Nevis', 'Nevis', 'UAE'
+            )
+               OR nationality ~ '^[a-z]'
+               OR (LENGTH(nationality) >= 2 AND nationality = UPPER(nationality))
+            """
+        )
+        bad_m4_nats = cur.fetchone()[0]
+        cur.execute("SELECT nationality FROM persons WHERE slug = 'matthew-vandrau-q6791357'")
+        vandrau_row = cur.fetchone()
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competitions c ON c.id = ps.competition_id
+            JOIN persons p ON p.id = ps.person_id
+            WHERE c.slug IN ('icc-u19-world-cup', 'icc-womens-u19-t20-world-cup')
+              AND p.gender <> c.gender
+            """
+        )
+        u19_gender_mismatch = cur.fetchone()[0]
+        print(
+            f"  M4 Regression Guard            : unknown_nat={bio_stats['unknown_nationality']:,} (<=9,326) "
+            f"women={totals['women']:,} (>=4,661) u19_gender_mismatch={u19_gender_mismatch} "
+            f"bad_m4_nats={bad_m4_nats} vandrau_nat={vandrau_row[0] if vandrau_row else None!r}"
+        )
+        if bio_stats["unknown_nationality"] > 9326:
+            failures.append(f"M4 unknown_nationality regressed above M3 baseline: {bio_stats['unknown_nationality']} > 9,326")
+        # 4,661 = M3 baseline (4,662) minus 1 male U19 cricketer (sameera-de-zoysa-q24006189) corrected from Wikidata P21 typo
+        if totals["women"] < 4661:
+            failures.append(f"M4 women count regressed below corrected baseline: {totals['women']} < 4,661")
+        if u19_gender_mismatch != 0:
+            failures.append(f"Found {u19_gender_mismatch} cross-gender rows in ICC U19 World Cup competitions (expected 0)")
+        if bad_m4_nats != 0:
+            failures.append(f"Found {bad_m4_nats} non-canonical/lowercase/ALL-CAPS/demonym/composite-XI nationalities in persons (expected 0)")
+        if not vandrau_row or vandrau_row[0] != "South Africa":
+            failures.append(
+                f"M4 -born short-description spot-check failed for matthew-vandrau-q6791357: got {vandrau_row}, expected 'South Africa'"
+            )
+
+        # 9.26 Tier 5 Permanent White-Box Integrity Invariants
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competitions c ON c.id = ps.competition_id
+            WHERE ps.format <> c.format
+            """
+        )
+        t5_fmt_mismatch = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competition_seasons cs ON cs.id = ps.competition_season_id
+            WHERE ps.competition_id <> cs.competition_id
+               OR ps.season_label <> cs.season_label
+            """
+        )
+        t5_season_meta_mismatch = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competition_seasons cs ON cs.id = ps.competition_season_id
+            WHERE (cs.coverage_status = 'roster_only' AND ps.matches > 0)
+               OR (cs.coverage_status = 'full_stats' AND ps.matches = 0)
+            """
+        )
+        t5_coverage_match_mismatch = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT
+              (SELECT COUNT(*) FROM (
+                SELECT person_id FROM person_external_ids WHERE source_id = 'cricsheet'
+                GROUP BY person_id HAVING COUNT(*) > 1
+              ) s1),
+              (SELECT COUNT(*) FROM (
+                SELECT person_id FROM person_external_ids WHERE source_id = 'wikidata'
+                GROUP BY person_id HAVING COUNT(*) > 1
+              ) s2),
+              (SELECT COUNT(*) FROM person_external_ids
+               WHERE source_id = 'cricsheet' AND external_id !~ '^[0-9a-f]{8}$'),
+              (SELECT COUNT(*) FROM person_external_ids
+               WHERE source_id = 'wikidata' AND external_id !~ '^Q[1-9][0-9]*$')
+            """
+        )
+        t5_multi_cs, t5_multi_wd, t5_bad_cs_hex, t5_bad_wd_qid = cur.fetchone()
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_career_totals
+            WHERE (five_wickets > 0 AND (wickets IS NULL OR five_wickets * 5 > wickets))
+               OR (ten_wickets > 0 AND (wickets IS NULL OR ten_wickets * 10 > wickets))
+               OR (ten_wickets > 0 AND five_wickets IS NOT NULL AND ten_wickets > five_wickets)
+               OR (hundreds > 0 AND ((runs IS NOT NULL AND hundreds * 100 > runs) OR hundreds > matches * 2))
+               OR (fifties > 0 AND ((runs IS NOT NULL AND fifties * 50 > runs) OR fifties > matches * 2))
+               OR (hundreds IS NOT NULL AND fifties IS NOT NULL AND (hundreds + fifties) > matches * 2)
+            """
+        )
+        t5_impossible_totals = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM (
+              SELECT source_url
+              FROM player_career_totals
+              WHERE source_url IS NOT NULL AND source_url <> ''
+              GROUP BY source_url
+              HAVING COUNT(DISTINCT person_id) > 1
+            ) dup_urls
+            """
+        )
+        t5_dup_source_urls = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM (
+              SELECT source_url
+              FROM player_seasons
+              WHERE source_id = 'wikipedia'
+                AND source_url IS NOT NULL
+                AND source_url <> ''
+                AND source_url <> 'https://en.wikipedia.org'
+              GROUP BY source_url
+              HAVING COUNT(DISTINCT person_id) > 1
+            ) dup_wiki_stints
+            """
+        )
+        t5_dup_wiki_stint_urls = cur.fetchone()[0]
+        print(
+            f"  9.26 Tier 5 Integrity Guard    : fmt_mismatch={t5_fmt_mismatch} "
+            f"season_meta_mismatch={t5_season_meta_mismatch} cov_match_mismatch={t5_coverage_match_mismatch} "
+            f"ext_id_errs={t5_multi_cs + t5_multi_wd + t5_bad_cs_hex + t5_bad_wd_qid} "
+            f"impossible_totals={t5_impossible_totals} dup_archive_urls={t5_dup_source_urls} "
+            f"dup_wiki_stint_urls={t5_dup_wiki_stint_urls}"
+        )
+        if t5_fmt_mismatch != 0:
+            failures.append(f"Tier 5 Check 9.26: Found {t5_fmt_mismatch} player_seasons with ps.format <> c.format")
+        if t5_season_meta_mismatch != 0:
+            failures.append(
+                f"Tier 5 Check 9.26: Found {t5_season_meta_mismatch} player_seasons with competition_id/season_label mismatch vs competition_seasons"
+            )
+        if t5_coverage_match_mismatch != 0:
+            failures.append(
+                f"Tier 5 Check 9.26: Found {t5_coverage_match_mismatch} player_seasons violating roster_only(matches=0)/full_stats(matches>0)"
+            )
+        if t5_multi_cs != 0 or t5_multi_wd != 0 or t5_bad_cs_hex != 0 or t5_bad_wd_qid != 0:
+            failures.append(
+                f"Tier 5 Check 9.26: External ID invariant violation (multi_cs={t5_multi_cs}, multi_wd={t5_multi_wd}, bad_cs_hex={t5_bad_cs_hex}, bad_wd_qid={t5_bad_wd_qid})"
+            )
+        if t5_impossible_totals != 0:
+            failures.append(
+                f"Tier 5 Check 9.26: Found {t5_impossible_totals} mathematically impossible player_career_totals rows"
+            )
+        if t5_dup_source_urls != 0:
+            failures.append(
+                f"Tier 5 Check 9.26: Found {t5_dup_source_urls} cross-person duplicate source_url groups in player_career_totals"
+            )
+        if t5_dup_wiki_stint_urls != 0:
+            failures.append(
+                f"Tier 5 Check 9.26: Found {t5_dup_wiki_stint_urls} cross-person duplicate source_url groups in wikipedia player_seasons"
+            )
 
         # Homonym separation proof
         cur.execute(

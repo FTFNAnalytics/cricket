@@ -3,19 +3,27 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Badge from '../../components/Badge.astro';
 import PathwayTrail from '../../components/PathwayTrail.astro';
 import CareerTimelineChart from '../../components/CareerTimelineChart.astro';
+import CareerFormatTable from '../../components/CareerFormatTable.astro';
+import CareerArchivePanel from '../../components/CareerArchivePanel.astro';
 import { getRepository } from '../../lib/db';
 import { slugifySegment } from '../../lib/archetypes';
 import { HONOR_CATEGORIES } from '../../lib/seed-data';
 import { buildPersonJsonLd, getSiteUrl } from '../../lib/seo';
 import {
+  CANONICAL_ARCHIVE_FORMAT_ORDER,
+  CANONICAL_FORMAT_ORDER,
   formatCoverageLabel,
   formatDecimal,
   formatEvidenceTierLabel,
   formatFormatLabel,
   formatNumber,
   formatRoleLabel,
+  formatSourceLabel,
   formatTierBadge,
+  getCoverageBadgeVariant,
+  hasAdvancedDetails,
 } from '../../lib/format';
+import type { CricketFormat } from '../../lib/types';
 
 const { slug } = Astro.params;
 const repo = getRepository();
@@ -25,14 +33,16 @@ if (!data) {
   return new Response('Player not found', { status: 404 });
 }
 
-const { player, summary } = data;
-const noindex = summary.totalStints === 0;
+const { player, summary, formatCareer, careerArchive } = data;
+// Critical indexability fix: archive-only historical legends have isIndexable === true (Tier C);
+// only unverified stubs (0 stints AND 0 career archive rows) are noindex (Tier D).
+const noindex = !summary.isIndexable;
 const siteUrl = getSiteUrl(Astro.site);
 const jsonLd = buildPersonJsonLd(siteUrl, player, summary);
 
 const [originClub, originSchool, relatedPlayers] = await Promise.all([
-  player.originClubSlug ? repo.getTeamBySlug(player.originClubSlug) : Promise.resolve(null),
-  player.originSchoolSlug ? repo.getTeamBySlug(player.originSchoolSlug) : Promise.resolve(null),
+  player.originClubSlug ? repo.getTeamBySlug(player.originClubSlug, { page: 1, pageSize: 10 }) : Promise.resolve(null),
+  player.originSchoolSlug ? repo.getTeamBySlug(player.originSchoolSlug, { page: 1, pageSize: 10 }) : Promise.resolve(null),
   repo.getRelatedPlayers(player.slug, 6),
 ]);
 
@@ -45,8 +55,58 @@ const roleSlugMap: Record<string, string> = {
 };
 const roleSlug = roleSlugMap[player.role] ?? 'all-rounders';
 const birthCitySlug = player.birthCity ? slugifySegment(player.birthCity) : '';
-const totalRuns = summary.testRuns + summary.odiRuns + summary.t20iRuns + summary.franchiseT20Runs;
-const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWickets + summary.franchiseT20Wickets;
+
+// Official numbered international caps
+const capOrder: Record<string, number> = { test_cap: 1, odi_cap: 2, t20i_cap: 3 };
+const numberedCaps = player.honors
+  .filter(
+    (h) =>
+      (h.honorType === 'test_cap' || h.honorType === 'odi_cap' || h.honorType === 't20i_cap') &&
+      h.capNumber !== undefined &&
+      h.capNumber !== null,
+  )
+  .sort((a, b) => (capOrder[a.honorType] ?? 9) - (capOrder[b.honorType] ?? 9));
+
+// Format Filter Tabs (?format=...)
+const validFormats = new Set<string>(['all', ...CANONICAL_FORMAT_ORDER]);
+const rawFormat = (Astro.url.searchParams.get('format') ?? 'all').trim().toLowerCase();
+const activeFormat = validFormats.has(rawFormat) ? rawFormat : 'all';
+
+const stintCountsByFormat = new Map<CricketFormat, number>();
+for (const s of player.stints) {
+  stintCountsByFormat.set(s.format, (stintCountsByFormat.get(s.format) ?? 0) + 1);
+}
+const presentFormats = CANONICAL_FORMAT_ORDER.filter((f) => (stintCountsByFormat.get(f) ?? 0) > 0);
+const visibleStints =
+  activeFormat === 'all'
+    ? player.stints
+    : player.stints.filter((s) => s.format === activeFormat);
+
+const isArchiveOnly = summary.totalMatches === 0 && careerArchive.length > 0;
+const sortedArchive = [...careerArchive].sort(
+  (a, b) =>
+    CANONICAL_ARCHIVE_FORMAT_ORDER.indexOf(a.format) -
+    CANONICAL_ARCHIVE_FORMAT_ORDER.indexOf(b.format),
+);
+const domesticAndFranchiseMatches =
+  summary.firstClassMatches +
+  summary.listAMatches +
+  summary.franchiseT20Matches +
+  summary.domesticT20Matches;
+const domesticAndFranchiseWickets =
+  summary.firstClassWickets +
+  summary.listAWickets +
+  summary.franchiseT20Wickets +
+  summary.domesticT20Wickets;
+
+const extKeys = [
+  player.externalIds.cricinfoId ? { label: 'ESPNcricinfo', value: player.externalIds.cricinfoId } : null,
+  player.externalIds.cricketArchiveId ? { label: 'CricketArchive', value: player.externalIds.cricketArchiveId } : null,
+  player.externalIds.cricbuzzId ? { label: 'Cricbuzz', value: player.externalIds.cricbuzzId } : null,
+  player.externalIds.bcciId ? { label: 'BCCI', value: player.externalIds.bcciId } : null,
+  player.externalIds.pulseId ? { label: 'Pulse', value: player.externalIds.pulseId } : null,
+  player.externalIds.nvplayId ? { label: 'NVPlay', value: player.externalIds.nvplayId } : null,
+].filter((x): x is { label: string; value: string } => x !== null);
 ---
 <BaseLayout
   title={`${player.fullName} — Cricket Pathway & Multi-Format Career`}
@@ -62,7 +122,7 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
 
   {noindex && (
     <div class="notice">
-      <strong>Unverified Stub Profile (Evidence Tier D · noindex):</strong> Zero verified competition stints are currently attached to this identity. To uphold our zero-fabrication guardrail, this profile is marked <code>noindex,follow</code> and omitted from XML sitemaps until matchday or Cricsheet records are verified.
+      <strong>Unverified Stub Profile (Evidence Tier D · noindex):</strong> Zero verified competition stints or career archive records are currently attached to this identity. To uphold our zero-fabrication guardrail, this profile is marked <code>noindex,follow</code> and omitted from XML sitemaps until verified matchday, Cricsheet, or archive records are attached.
     </div>
   )}
 
@@ -76,6 +136,14 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
       {player.nationalTeamCodes.map((code) => (
         <a class="badge badge-green" href={`/nations/${code.toLowerCase()}`}>{code} Nation Hub</a>
       ))}
+      {numberedCaps.map((cap) => (
+        <a
+          class="badge badge-gold"
+          href={`/honors/${honorSlugByType.get(cap.honorType) ?? 'test-caps'}`}
+        >
+          {cap.title} #{cap.capNumber}
+        </a>
+      ))}
       {summary.isAllFormat && <a class="badge badge-gold" href="/multi-format">All-Format International</a>}
       {summary.distinctT20Leagues >= 4 && (
         <a class="badge badge-crimson" href="/globetrotters">{summary.distinctT20Leagues}-League T20 Globetrotter</a>
@@ -85,33 +153,76 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
       )}
       {summary.isAssociateBreakthrough && <a class="badge badge-green" href="/associates">Associate Breakthrough</a>}
       {player.gender === 'women' && <a class="badge badge-gold" href="/womens-cricket">Women’s Hub</a>}
+      {careerArchive.length > 0 && (
+        <a class="badge badge-gold" href="#career-archive">Verified Career Archive ↓</a>
+      )}
       <a class="badge badge-slate" href={`/roles/${roleSlug}`}>{formatRoleLabel(player.role)} Hub</a>
       <Badge variant="slate">{formatEvidenceTierLabel(summary.evidenceTier)}</Badge>
     </div>
   </section>
 
-  <section class="grid-4" style="margin-bottom: 1.25rem;">
-    <div class="stat-card">
-      <div class="stat-label">Test Matches</div>
-      <div class="stat-value">{formatNumber(summary.testMatches)}</div>
-      <div class="stat-sub">{formatNumber(summary.testRuns)} runs · {formatNumber(summary.testWickets)} wkts</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">ODI Matches</div>
-      <div class="stat-value">{formatNumber(summary.odiMatches)}</div>
-      <div class="stat-sub">{formatNumber(summary.odiRuns)} runs · {formatNumber(summary.odiWickets)} wkts</div>
-    </div>
-    <div class="stat-card crimson">
-      <div class="stat-label">T20I Matches</div>
-      <div class="stat-value">{formatNumber(summary.t20iMatches)}</div>
-      <div class="stat-sub">{formatNumber(summary.t20iRuns)} runs · {formatNumber(summary.t20iWickets)} wkts</div>
-    </div>
-    <div class="stat-card gold">
-      <div class="stat-label">Franchise T20</div>
-      <div class="stat-value">{formatNumber(summary.franchiseT20Matches)}</div>
-      <div class="stat-sub">{summary.distinctT20Leagues} leagues · {formatNumber(totalRuns)} total runs · {formatNumber(totalWickets)} wkts</div>
-    </div>
-  </section>
+  {summary.totalMatches > 0 ? (
+    <section class="grid-4" style="margin-bottom: 1.25rem;" aria-label="All-format career totals">
+      <div class="stat-card">
+        <div class="stat-label">All-Format Matches</div>
+        <div class="stat-value">{formatNumber(summary.totalMatches)}</div>
+        <div class="stat-sub">
+          Test {formatNumber(summary.testMatches)} · ODI {formatNumber(summary.odiMatches)} · T20I {formatNumber(summary.t20iMatches)} · Dom/T20 {formatNumber(domesticAndFranchiseMatches)}
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">All-Format Runs</div>
+        <div class="stat-value">{formatNumber(summary.totalRuns)}</div>
+        <div class="stat-sub">
+          Across {summary.formatsPlayed.length} {summary.formatsPlayed.length === 1 ? 'format' : 'formats'}
+          {summary.careerFirstYear && summary.careerLastYear ? ` (${summary.careerFirstYear}–${summary.careerLastYear})` : ''}
+        </div>
+      </div>
+      <div class="stat-card crimson">
+        <div class="stat-label">All-Format Wickets</div>
+        <div class="stat-value">{formatNumber(summary.totalWickets)}</div>
+        <div class="stat-sub">
+          Test {formatNumber(summary.testWickets)} · ODI {formatNumber(summary.odiWickets)} · T20I {formatNumber(summary.t20iWickets)} · Dom/T20 {formatNumber(domesticAndFranchiseWickets)}
+        </div>
+      </div>
+      <div class="stat-card gold">
+        <div class="stat-label">Fielding &amp; T20 Passport</div>
+        <div class="stat-value">{formatNumber(summary.totalCatches)} Ct / {formatNumber(summary.totalStumpings)} St</div>
+        <div class="stat-sub">
+          {formatNumber(summary.franchiseT20Matches)} Franchise T20 M ({summary.distinctT20Leagues} leagues)
+        </div>
+      </div>
+    </section>
+  ) : isArchiveOnly ? (
+    <section class="grid-4" style="margin-bottom: 1.25rem;" aria-label="Verified career archive snapshot">
+      {sortedArchive.slice(0, 4).map((row) => (
+        <div class="stat-card gold">
+          <div class="stat-label">{formatFormatLabel(row.format)} · Career Archive</div>
+          <div class="stat-value">{formatNumber(row.matches)} Matches</div>
+          <div class="stat-sub">
+            {row.runs !== undefined ? `${formatNumber(row.runs)} runs` : '—'}
+            {row.battingAvg !== undefined ? ` (Avg ${formatDecimal(row.battingAvg, 2)})` : ''}
+            {row.wickets !== undefined && row.wickets > 0 ? ` · ${formatNumber(row.wickets)} wkts` : ''}
+          </div>
+        </div>
+      ))}
+    </section>
+  ) : null}
+
+  {!isArchiveOnly && formatCareer.length > 0 && (
+    <CareerFormatTable
+      rows={formatCareer}
+      playerSlug={player.slug}
+      activeFormat={activeFormat}
+    />
+  )}
+
+  {careerArchive.length > 0 && (
+    <CareerArchivePanel
+      rows={careerArchive}
+      hasBallByBallSeasons={summary.totalMatches > 0}
+    />
+  )}
 
   <PathwayTrail player={player} originClub={originClub?.team} originSchool={originSchool?.team} />
 
@@ -139,7 +250,7 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
           )}
         </dd>
         <dt class="muted"><strong>Birth Date</strong></dt>
-        <dd style="margin: 0;">{player.birthDate ?? 'Not yet verified'}</dd>
+        <dd style="margin: 0;" class="tabular">{player.birthDate ?? 'Not yet verified'}</dd>
         <dt class="muted"><strong>Birthplace</strong></dt>
         <dd style="margin: 0;">
           {player.birthCity ? (
@@ -152,13 +263,31 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
           )}
         </dd>
         <dt class="muted"><strong>Batting / Bowling</strong></dt>
-        <dd style="margin: 0;">{player.battingHand ?? '—'} {player.bowlingStyle ? `· ${player.bowlingStyle}` : ''}</dd>
+        <dd style="margin: 0;">
+          {player.battingHand ?? '—'} {player.bowlingStyle ? `· ${player.bowlingStyle}` : ''}
+        </dd>
+        {numberedCaps.length > 0 && (
+          <>
+            <dt class="muted"><strong>International Caps</strong></dt>
+            <dd style="margin: 0;">
+              {numberedCaps.map((cap, idx) => (
+                <>
+                  {idx > 0 && ' · '}
+                  <strong>{cap.title} #{cap.capNumber}</strong>
+                  {cap.year ? ` (${cap.year})` : ''}
+                </>
+              ))}
+            </dd>
+          </>
+        )}
         {originClub && (
           <>
             <dt class="muted"><strong>Origin Club / Academy</strong></dt>
             <dd style="margin: 0;">
               <a href={`/clubs/${originClub.team.slug}`}>{originClub.team.name}</a>
-              {originClub.alumni.length > 1 && <span class="muted"> ({originClub.alumni.length} tracked alumni)</span>}
+              {originClub.alumni.total > 1 && (
+                <span class="muted"> ({formatNumber(originClub.alumni.total)} tracked alumni)</span>
+              )}
             </dd>
           </>
         )}
@@ -167,16 +296,34 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
             <dt class="muted"><strong>Origin School / Univ</strong></dt>
             <dd style="margin: 0;">
               <a href={`/clubs/${originSchool.team.slug}`}>{originSchool.team.name}</a>
-              {originSchool.alumni.length > 1 && <span class="muted"> ({originSchool.alumni.length} tracked alumni)</span>}
+              {originSchool.alumni.total > 1 && (
+                <span class="muted"> ({formatNumber(originSchool.alumni.total)} tracked alumni)</span>
+              )}
             </dd>
           </>
         )}
         <dt class="muted"><strong>Cricsheet Hex ID</strong></dt>
-        <dd style="margin: 0;"><code>{player.externalIds.cricsheetId ?? 'Pending Cricsheet match'}</code></dd>
+        <dd style="margin: 0;"><code>{player.externalIds.cricsheetId ?? 'Not in Cricsheet register'}</code></dd>
         {player.externalIds.wikidataId && (
           <>
             <dt class="muted"><strong>Wikidata Entity</strong></dt>
-            <dd style="margin: 0;"><a href={`https://www.wikidata.org/wiki/${player.externalIds.wikidataId}`}>{player.externalIds.wikidataId}</a></dd>
+            <dd style="margin: 0;">
+              <a href={`https://www.wikidata.org/wiki/${player.externalIds.wikidataId}`} rel="noopener noreferrer">
+                {player.externalIds.wikidataId}
+              </a>
+            </dd>
+          </>
+        )}
+        {extKeys.length > 0 && (
+          <>
+            <dt class="muted"><strong>Registry Cross-Keys</strong></dt>
+            <dd style="margin: 0;">
+              <div class="badge-row">
+                {extKeys.map((ek) => (
+                  <Badge variant="slate">{ek.label}: {ek.value}</Badge>
+                ))}
+              </div>
+            </dd>
           </>
         )}
       </dl>
@@ -196,14 +343,16 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
             return (
               <li style="margin-bottom: 0.45rem;">
                 {hSlug ? <a href={`/honors/${hSlug}`}><strong>{h.title}</strong></a> : <strong>{h.title}</strong>}{' '}
-                {h.year ? `(${h.year})` : ''} — {h.teamOrNation}
+                {h.capNumber !== undefined && <Badge variant="gold">Cap #{h.capNumber}</Badge>}{' '}
+                {h.year ? `(${h.year})` : ''} — {h.teamOrNation}{' '}
+                <span class="muted" style="font-size: 0.75rem;">[{formatSourceLabel(h.sourceId)}]</span>
               </li>
             );
           })}
         </ul>
       )}
       <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem;">
-        <a class="btn btn-secondary" href={`/compare?p1=${player.slug}`}>Compare {player.fullName}</a>
+        <a class="btn btn-secondary" href={`/compare?a=${player.slug}`}>Compare {player.fullName}</a>
         <a class="btn btn-secondary" href={`/players/${player.slug}/og.png`}>View Share Card PNG</a>
       </div>
     </div>
@@ -225,7 +374,7 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
             <p class="muted" style="margin: 0 0 0.5rem; font-size: 0.875rem;">
               {peer.nationality} · {formatRoleLabel(peer.role)}
             </p>
-            <a href={`/compare?p1=${player.slug}&p2=${peer.slug}`} style="font-size: 0.875rem; font-weight: 600;">
+            <a href={`/compare?a=${player.slug}&b=${peer.slug}`} style="font-size: 0.875rem; font-weight: 600;">
               Compare side-by-side →
             </a>
           </div>
@@ -234,12 +383,52 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
     </section>
   )}
 
-  <section class="card">
+  <section id="season-matrix" class="card" data-season-matrix data-initial-format={activeFormat}>
     <div class="section-header">
-      <h2>Multi-Format Career &amp; Pathway Matrix ({player.stints.length} Verified Stints)</h2>
+      <h2>
+        Multi-Format Career &amp; Pathway Matrix (
+        <span data-visible-stint-count>
+          {activeFormat === 'all'
+            ? `${player.stints.length} Verified Stints`
+            : `${visibleStints.length} of ${player.stints.length} Stints · ${formatFormatLabel(activeFormat as CricketFormat)}`}
+        </span>
+        )
+      </h2>
     </div>
-    {player.stints.length === 0 ? (
-      <p class="muted">Zero verified stints recorded. No career totals are extrapolated.</p>
+
+    {player.stints.length > 0 && presentFormats.length > 1 && (
+      <div class="format-tabs" role="tablist" aria-label="Filter season matrix by format">
+        <a
+          role="tab"
+          aria-selected={activeFormat === 'all' ? 'true' : 'false'}
+          class="format-tab"
+          href={`/players/${player.slug}#season-matrix`}
+          data-format-tab="all"
+        >
+          All Formats <span class="format-tab-count">({player.stints.length})</span>
+        </a>
+        {presentFormats.map((fmt) => (
+          <a
+            role="tab"
+            aria-selected={activeFormat === fmt ? 'true' : 'false'}
+            class="format-tab"
+            href={`/players/${player.slug}?format=${fmt}#season-matrix`}
+            data-format-tab={fmt}
+          >
+            {formatFormatLabel(fmt)} <span class="format-tab-count">({stintCountsByFormat.get(fmt) ?? 0})</span>
+          </a>
+        ))}
+      </div>
+    )}
+
+    {visibleStints.length === 0 ? (
+      <p class="muted">
+        {player.stints.length === 0
+          ? isArchiveOnly
+            ? 'No individual season-by-season ball-by-ball records are available for this historical era. Verified career-level totals are displayed in the Verified Career Archive panel above without fabricating season splits.'
+            : 'Zero verified stints recorded. No career totals are extrapolated.'
+          : `No verified ${formatFormatLabel(activeFormat as CricketFormat)} stints found for ${player.fullName}.`}
+      </p>
     ) : (
       <div class="table-wrap">
         <table class="data-table responsive-table">
@@ -250,56 +439,168 @@ const totalWickets = summary.testWickets + summary.odiWickets + summary.t20iWick
               <th>Season</th>
               <th>Format &amp; Tier</th>
               <th class="num">Mat</th>
+              <th class="num">Inns</th>
               <th class="num">Runs</th>
+              <th class="num">HS</th>
               <th class="num">Bat Avg / SR</th>
+              <th class="num">100s/50s</th>
+              <th class="num">Overs</th>
               <th class="num">Wkts</th>
               <th class="num">Bowl Avg / Econ</th>
+              <th class="num">5w</th>
+              <th class="num">Ct/St</th>
               <th>Coverage</th>
             </tr>
           </thead>
           <tbody>
-            {player.stints.map((s) => (
-              <tr>
-                <td data-label="Competition">
-                  <a href={`/competitions/${s.competitionSlug}`}><strong>{s.competitionName}</strong></a>
-                </td>
-                <td data-label="Team">
-                  <a href={`/teams/${s.teamSlug}`}>{s.teamName}</a>
-                </td>
-                <td data-label="Season">
-                  {s.competitionSlug === 'icc-u19-world-cup' || s.competitionSlug === 'icc-womens-u19-t20-world-cup' ? (
-                    <a href={`/world-cup/u19/${s.seasonStartYear}`}><strong>{s.seasonLabel}</strong></a>
-                  ) : (
-                    <a href={`/competitions/${s.competitionSlug}/${slugifySegment(s.seasonLabel)}`}>{s.seasonLabel}</a>
-                  )}
-                </td>
-                <td data-label="Format & Tier">
-                  <Badge variant={s.format === 'franchise_t20' ? 'gold' : s.tierLevel === 1 ? 'crimson' : 'green'}>
-                    {formatFormatLabel(s.format)}
-                  </Badge>
-                  <div class="muted" style="font-size: 0.75rem; margin-top: 0.2rem;">{formatTierBadge(s.tierLevel)}</div>
-                </td>
-                <td class="num" data-label="Mat">{formatNumber(s.matches)}</td>
-                <td class="num" data-label="Runs">{formatNumber(s.runs)}</td>
-                <td class="num" data-label="Bat Avg / SR">
-                  {s.battingAvg !== undefined ? formatDecimal(s.battingAvg) : '—'}
-                  {s.strikeRate !== undefined ? ` / ${formatDecimal(s.strikeRate, 1)}` : ''}
-                </td>
-                <td class="num" data-label="Wkts">{formatNumber(s.wickets)}</td>
-                <td class="num" data-label="Bowl Avg / Econ">
-                  {s.bowlingAvg !== undefined ? formatDecimal(s.bowlingAvg) : '—'}
-                  {s.economy !== undefined ? ` / ${formatDecimal(s.economy)}` : ''}
-                </td>
-                <td data-label="Coverage">
-                  <Badge variant={s.coverageStatus === 'full_stats' ? 'green' : 'slate'}>
-                    {formatCoverageLabel(s.coverageStatus)}
-                  </Badge>
-                </td>
-              </tr>
-            ))}
+            {visibleStints.map((s) => {
+              const adv = s.advancedStats;
+              const isU19 =
+                s.competitionSlug === 'icc-u19-world-cup' ||
+                s.competitionSlug === 'icc-womens-u19-t20-world-cup';
+              const u19Gender =
+                s.competitionSlug === 'icc-womens-u19-t20-world-cup' ? 'women' : 'men';
+              const hasMilestones = s.hundreds !== undefined || s.fifties !== undefined;
+              const hasFielding = s.catches !== undefined || s.stumpings !== undefined;
+              const showAdv = hasAdvancedDetails(adv);
+              return (
+                <tr data-stint-format={s.format}>
+                  <td data-label="Competition">
+                    <a href={`/competitions/${s.competitionSlug}`}><strong>{s.competitionName}</strong></a>
+                    {adv?.player_of_match && adv.player_of_match > 0 ? (
+                      <div class="adv-micro-chip">★ {adv.player_of_match} PoM</div>
+                    ) : null}
+                    {showAdv && adv && (
+                      <details class="adv-stats-details">
+                        <summary>Ball-by-ball breakdown</summary>
+                        <div class="adv-stats-grid">
+                          {adv.balls_faced !== undefined && adv.balls_faced > 0 && <span class="adv-pill">BF {formatNumber(adv.balls_faced)}</span>}
+                          {adv.not_outs !== undefined && adv.not_outs > 0 && <span class="adv-pill">NO {adv.not_outs}</span>}
+                          {adv.fours !== undefined && adv.fours > 0 && <span class="adv-pill">4s {adv.fours}</span>}
+                          {adv.sixes !== undefined && adv.sixes > 0 && <span class="adv-pill">6s {adv.sixes}</span>}
+                          {adv.dot_balls_faced !== undefined && adv.dot_balls_faced > 0 && <span class="adv-pill">Dots {formatNumber(adv.dot_balls_faced)}</span>}
+                          {adv.ducks !== undefined && adv.ducks > 0 && <span class="adv-pill">Ducks {adv.ducks}</span>}
+                          {adv.innings_bowled !== undefined && adv.innings_bowled > 0 && <span class="adv-pill">Bowl Inns {adv.innings_bowled}</span>}
+                          {adv.balls_bowled !== undefined && adv.balls_bowled > 0 && <span class="adv-pill">Balls {formatNumber(adv.balls_bowled)}</span>}
+                          {adv.runs_conceded !== undefined && adv.runs_conceded > 0 && <span class="adv-pill">RC {formatNumber(adv.runs_conceded)}</span>}
+                          {adv.maidens !== undefined && adv.maidens > 0 && <span class="adv-pill">Mdns {adv.maidens}</span>}
+                          {adv.best_bowling && <span class="adv-pill">Best {adv.best_bowling}</span>}
+                          {adv.four_wickets !== undefined && adv.four_wickets > 0 && <span class="adv-pill">4w {adv.four_wickets}</span>}
+                          {adv.ten_wickets !== undefined && adv.ten_wickets > 0 && <span class="adv-pill">10w {adv.ten_wickets}</span>}
+                          {adv.bowling_strike_rate !== undefined && adv.bowling_strike_rate !== null && (
+                            <span class="adv-pill">Bowl SR {formatDecimal(adv.bowling_strike_rate, 1)}</span>
+                          )}
+                          {(adv.wides || adv.noballs) ? (
+                            <span class="adv-pill">W/NB {adv.wides ?? 0}/{adv.noballs ?? 0}</span>
+                          ) : null}
+                          {adv.balls_per_over === 5 && <span class="adv-pill">5-ball sets</span>}
+                          {adv.run_outs !== undefined && adv.run_outs > 0 && <span class="adv-pill">RO {adv.run_outs}</span>}
+                        </div>
+                      </details>
+                    )}
+                  </td>
+                  <td data-label="Team">
+                    <a
+                      href={`/teams/${s.teamSlug}?comp=${encodeURIComponent(s.competitionSlug)}&season=${encodeURIComponent(s.seasonLabel)}`}
+                    >
+                      {s.teamName}
+                    </a>
+                  </td>
+                  <td data-label="Season">
+                    {isU19 ? (
+                      <a href={`/world-cup/u19/${s.seasonStartYear}?gender=${u19Gender}`}>
+                        <strong>{s.seasonLabel}</strong>
+                      </a>
+                    ) : (
+                      <a href={`/competitions/${s.competitionSlug}/${slugifySegment(s.seasonLabel)}`}>
+                        {s.seasonLabel}
+                      </a>
+                    )}
+                  </td>
+                  <td data-label="Format & Tier">
+                    <Badge variant={s.format === 'franchise_t20' ? 'gold' : s.tierLevel === 1 ? 'crimson' : 'green'}>
+                      {formatFormatLabel(s.format)}
+                    </Badge>
+                    <div class="muted" style="font-size: 0.75rem; margin-top: 0.2rem;">{formatTierBadge(s.tierLevel)}</div>
+                  </td>
+                  <td class="num" data-label="Mat">{formatNumber(s.matches)}</td>
+                  <td class="num" data-label="Inns">{formatNumber(s.inningsBatted)}</td>
+                  <td class="num" data-label="Runs">
+                    <strong>{formatNumber(s.runs)}</strong>
+                    {adv && ((adv.fours ?? 0) > 0 || (adv.sixes ?? 0) > 0) && (
+                      <div class="adv-micro-chip">{adv.fours ?? 0}×4 · {adv.sixes ?? 0}×6</div>
+                    )}
+                  </td>
+                  <td class="num" data-label="HS">{s.highestScore ?? '—'}</td>
+                  <td class="num" data-label="Bat Avg / SR">
+                    {s.battingAvg !== undefined ? formatDecimal(s.battingAvg) : '—'}
+                    {s.strikeRate !== undefined ? ` / ${formatDecimal(s.strikeRate, 1)}` : ''}
+                  </td>
+                  <td class="num" data-label="100s/50s">
+                    {hasMilestones ? `${s.hundreds ?? 0}/${s.fifties ?? 0}` : '—'}
+                  </td>
+                  <td class="num" data-label="Overs">
+                    {s.oversBowled !== undefined && s.oversBowled > 0 ? formatDecimal(s.oversBowled, 1) : '—'}
+                  </td>
+                  <td class="num" data-label="Wkts">
+                    <strong>{formatNumber(s.wickets)}</strong>
+                    {adv?.best_bowling && <div class="adv-micro-chip">Best {adv.best_bowling}</div>}
+                  </td>
+                  <td class="num" data-label="Bowl Avg / Econ">
+                    {s.bowlingAvg !== undefined ? formatDecimal(s.bowlingAvg) : '—'}
+                    {s.economy !== undefined ? ` / ${formatDecimal(s.economy)}` : ''}
+                  </td>
+                  <td class="num" data-label="5w">{formatNumber(s.fiveWickets)}</td>
+                  <td class="num" data-label="Ct/St">
+                    {hasFielding ? `${s.catches ?? 0}/${s.stumpings ?? 0}` : '—'}
+                  </td>
+                  <td data-label="Coverage">
+                    <Badge variant={getCoverageBadgeVariant(s.coverageStatus)}>
+                      {formatCoverageLabel(s.coverageStatus)}
+                    </Badge>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
     )}
   </section>
+
+  <script is:inline>
+    (function () {
+      const root = document.querySelector('[data-season-matrix]');
+      if (!root || root.getAttribute('data-initial-format') !== 'all') return;
+      const tabs = Array.from(root.querySelectorAll('[data-format-tab]'));
+      const rows = Array.from(root.querySelectorAll('tr[data-stint-format]'));
+      const counter = root.querySelector('[data-visible-stint-count]');
+      if (!tabs.length || !rows.length) return;
+
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', (e) => {
+          e.preventDefault();
+          const fmt = tab.getAttribute('data-format-tab') || 'all';
+          let visible = 0;
+          rows.forEach((tr) => {
+            const match = fmt === 'all' || tr.getAttribute('data-stint-format') === fmt;
+            tr.hidden = !match;
+            if (match) visible += 1;
+          });
+          tabs.forEach((t) => t.setAttribute('aria-selected', t === tab ? 'true' : 'false'));
+          if (counter) {
+            counter.textContent =
+              fmt === 'all'
+                ? `${rows.length} Verified Stints`
+                : `${visible} of ${rows.length} Stints`;
+          }
+          try {
+            window.history.replaceState(null, '', tab.getAttribute('href'));
+          } catch {
+            // ignore history restrictions
+          }
+        });
+      });
+    })();
+  </script>
 </BaseLayout>

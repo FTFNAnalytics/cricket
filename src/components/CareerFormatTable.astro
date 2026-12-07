@@ -1,0 +1,159 @@
+---
+import Badge from './Badge.astro';
+import {
+  CANONICAL_FORMAT_ORDER,
+  formatDecimal,
+  formatFormatLabel,
+  formatNumber,
+} from '../lib/format';
+import type { PlayerFormatCareerRow } from '../lib/types';
+
+interface Props {
+  rows: PlayerFormatCareerRow[];
+  playerSlug: string;
+  activeFormat?: string;
+}
+
+const { rows, playerSlug, activeFormat = 'all' } = Astro.props;
+
+const sortedRows = [...rows].sort(
+  (a, b) => CANONICAL_FORMAT_ORDER.indexOf(a.format) - CANONICAL_FORMAT_ORDER.indexOf(b.format),
+);
+
+const totals = sortedRows.reduce(
+  (acc, r) => ({
+    matches: acc.matches + r.matches,
+    inningsBatted: acc.inningsBatted + r.inningsBatted,
+    runs: acc.runs + r.runs,
+    hundreds: acc.hundreds + r.hundreds,
+    fifties: acc.fifties + r.fifties,
+    wickets: acc.wickets + r.wickets,
+    fiveWickets: acc.fiveWickets + r.fiveWickets,
+    catches: acc.catches + r.catches,
+    stumpings: acc.stumpings + r.stumpings,
+    fullStatsSeasons: acc.fullStatsSeasons + r.fullStatsSeasons,
+    totalSeasons: acc.totalSeasons + r.totalSeasons,
+  }),
+  {
+    matches: 0,
+    inningsBatted: 0,
+    runs: 0,
+    hundreds: 0,
+    fifties: 0,
+    wickets: 0,
+    fiveWickets: 0,
+    catches: 0,
+    stumpings: 0,
+    fullStatsSeasons: 0,
+    totalSeasons: 0,
+  },
+);
+---
+
+{sortedRows.length > 0 && (
+  <section class="card" aria-label="Career summary by format">
+    <div class="section-header">
+      <h2>Career Summary by Format</h2>
+      <Badge variant="green">Ball-by-Ball Tracked Seasons ({sortedRows.length} {sortedRows.length === 1 ? 'format' : 'formats'})</Badge>
+    </div>
+    <p class="muted" style="margin-top: 0; font-size: 0.9375rem;">
+      Ball-by-ball statistics aggregated strictly from verified season records (<code>player_seasons</code>). Historical career-archive totals (if available) are shown separately below and never double-counted.
+    </p>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Format</th>
+            <th class="num">Mat</th>
+            <th class="num">Inns</th>
+            <th class="num">Runs</th>
+            <th class="num">HS</th>
+            <th class="num">Avg</th>
+            <th class="num">SR</th>
+            <th class="num">100s/50s</th>
+            <th class="num">Overs</th>
+            <th class="num">Wkts</th>
+            <th class="num">BAvg</th>
+            <th class="num">Econ</th>
+            <th class="num">5w</th>
+            <th class="num">Ct/St</th>
+            <th>Seasons</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sortedRows.map((row) => {
+            const isRosterOnly = row.matches === 0 && row.fullStatsSeasons === 0;
+            const isActive = activeFormat === row.format;
+            const span =
+              row.firstYear && row.lastYear
+                ? row.firstYear === row.lastYear
+                  ? `${row.firstYear}`
+                  : `${row.firstYear}–${row.lastYear}`
+                : '';
+            return (
+              <tr class={isActive ? 'row-highlight' : undefined}>
+                <td data-label="Format">
+                  <a href={`/players/${playerSlug}?format=${row.format}#season-matrix`}>
+                    <strong>{formatFormatLabel(row.format)}</strong>
+                  </a>
+                </td>
+                <td data-label="Mat" class="num">{isRosterOnly ? '—' : formatNumber(row.matches)}</td>
+                <td data-label="Inns" class="num">{isRosterOnly ? '—' : formatNumber(row.inningsBatted)}</td>
+                <td data-label="Runs" class="num">
+                  <strong>{isRosterOnly ? '—' : formatNumber(row.runs)}</strong>
+                </td>
+                <td data-label="HS" class="num">{isRosterOnly ? '—' : (row.highestScore ?? '—')}</td>
+                <td data-label="Avg" class="num">{isRosterOnly ? '—' : formatDecimal(row.battingAvg, 2)}</td>
+                <td data-label="SR" class="num">{isRosterOnly ? '—' : formatDecimal(row.strikeRate, 1)}</td>
+                <td data-label="100s/50s" class="num">
+                  {isRosterOnly ? '—' : `${formatNumber(row.hundreds)}/${formatNumber(row.fifties)}`}
+                </td>
+                <td data-label="Overs" class="num">
+                  {isRosterOnly ? '—' : (row.oversBowled > 0 ? formatDecimal(row.oversBowled, 1) : '—')}
+                </td>
+                <td data-label="Wkts" class="num">
+                  <strong>{isRosterOnly ? '—' : formatNumber(row.wickets)}</strong>
+                </td>
+                <td data-label="BAvg" class="num">{isRosterOnly ? '—' : formatDecimal(row.bowlingAvg, 2)}</td>
+                <td data-label="Econ" class="num">{isRosterOnly ? '—' : formatDecimal(row.economy, 2)}</td>
+                <td data-label="5w" class="num">{isRosterOnly ? '—' : formatNumber(row.fiveWickets)}</td>
+                <td data-label="Ct/St" class="num">
+                  {isRosterOnly ? '—' : `${formatNumber(row.catches)}/${formatNumber(row.stumpings)}`}
+                </td>
+                <td data-label="Seasons">
+                  {isRosterOnly ? (
+                    <Badge variant="info">Roster only ({row.totalSeasons})</Badge>
+                  ) : (
+                    <span>
+                      {span ? `${span} · ` : ''}
+                      {row.fullStatsSeasons}/{row.totalSeasons} full
+                    </span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr class="summary-total-row">
+            <td data-label="Format"><strong>All Tracked Formats</strong></td>
+            <td data-label="Mat" class="num"><strong>{formatNumber(totals.matches)}</strong></td>
+            <td data-label="Inns" class="num"><strong>{formatNumber(totals.inningsBatted)}</strong></td>
+            <td data-label="Runs" class="num"><strong>{formatNumber(totals.runs)}</strong></td>
+            <td data-label="HS" class="num">—</td>
+            <td data-label="Avg" class="num">—</td>
+            <td data-label="SR" class="num">—</td>
+            <td data-label="100s/50s" class="num"><strong>{formatNumber(totals.hundreds)}/{formatNumber(totals.fifties)}</strong></td>
+            <td data-label="Overs" class="num">—</td>
+            <td data-label="Wkts" class="num"><strong>{formatNumber(totals.wickets)}</strong></td>
+            <td data-label="BAvg" class="num">—</td>
+            <td data-label="Econ" class="num">—</td>
+            <td data-label="5w" class="num"><strong>{formatNumber(totals.fiveWickets)}</strong></td>
+            <td data-label="Ct/St" class="num"><strong>{formatNumber(totals.catches)}/{formatNumber(totals.stumpings)}</strong></td>
+            <td data-label="Seasons"><strong>{totals.fullStatsSeasons}/{totals.totalSeasons} seasons</strong></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </section>
+)}

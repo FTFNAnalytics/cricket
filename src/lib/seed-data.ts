@@ -1,4 +1,4 @@
-import type { HonorType } from './types';
+import type { Gender, HonorType } from './types';
 
 export { SEED_NATIONS, SEED_COMPETITIONS, SEED_TEAMS } from './seed-catalog';
 export { SEED_PLAYERS } from './seed-players';
@@ -96,8 +96,8 @@ export const SEED_PATHWAY_TEMPLATES: PathwayTemplate[] = [
   },
   {
     slug: 'national-a-tours-to-test',
-    fromSlug: 'first-class-a-team-and-tour-matches',
-    fromName: 'First-Class A-Team & Tour Matches',
+    fromSlug: 'national-a-tours',
+    fromName: "National 'A' Tours",
     toSlug: 'icc-world-test-championship',
     toName: 'Test Cricket',
     headline: 'National A-Team Tours → Test Cricket Finishing School',
@@ -116,6 +116,45 @@ export const SEED_PATHWAY_TEMPLATES: PathwayTemplate[] = [
   },
 ];
 
+export interface U19TournamentMeta {
+  hostCountry: string;
+  winner: string;
+  competitionSlug: string;
+  competitionName: string;
+}
+
+export const U19_COHORT_META_BY_KEY: Record<string, U19TournamentMeta> = {
+  'men:1998': { hostCountry: 'South Africa', winner: 'England U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2000': { hostCountry: 'Sri Lanka', winner: 'India U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2002': { hostCountry: 'New Zealand', winner: 'Australia U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2004': { hostCountry: 'Bangladesh', winner: 'Pakistan U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2006': { hostCountry: 'Sri Lanka', winner: 'Pakistan U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2008': { hostCountry: 'Malaysia', winner: 'India U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2010': { hostCountry: 'New Zealand', winner: 'Australia U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2012': { hostCountry: 'Australia', winner: 'India U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2014': { hostCountry: 'United Arab Emirates', winner: 'South Africa U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2016': { hostCountry: 'Bangladesh', winner: 'West Indies U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2018': { hostCountry: 'New Zealand', winner: 'India U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2020': { hostCountry: 'South Africa', winner: 'Bangladesh U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'men:2022': { hostCountry: 'West Indies', winner: 'India U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'women:2023': { hostCountry: 'South Africa', winner: 'India Women U19', competitionSlug: 'icc-womens-u19-t20-world-cup', competitionName: 'ICC Women’s U19 T20 World Cup' },
+  'men:2024': { hostCountry: 'South Africa', winner: 'Australia U19', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+  'women:2025': { hostCountry: 'Malaysia', winner: 'India Women U19', competitionSlug: 'icc-womens-u19-t20-world-cup', competitionName: 'ICC Women’s U19 T20 World Cup' },
+  'men:2026': { hostCountry: 'Zimbabwe & Namibia', winner: '2026 Cohort', competitionSlug: 'icc-u19-world-cup', competitionName: 'ICC U19 Cricket World Cup' },
+};
+
+export function getU19TournamentMeta(year: number, gender: Gender): U19TournamentMeta {
+  const hit = U19_COHORT_META_BY_KEY[`${gender}:${year}`];
+  if (hit) return hit;
+  return {
+    hostCountry: 'Global',
+    winner: gender === 'women' ? `${year} Women’s U19 Cohort` : `${year} U19 Cohort`,
+    competitionSlug: gender === 'women' ? 'icc-womens-u19-t20-world-cup' : 'icc-u19-world-cup',
+    competitionName: gender === 'women' ? 'ICC Women’s U19 T20 World Cup' : 'ICC U19 Cricket World Cup',
+  };
+}
+
+/** Backwards-compatible year-indexed map. */
 export const U19_TOURNAMENT_META: Record<number, { hostCountry: string; winner: string }> = {
   1998: { hostCountry: 'South Africa', winner: 'England U19' },
   2000: { hostCountry: 'Sri Lanka', winner: 'India U19' },
@@ -163,6 +202,18 @@ export const HONOR_CATEGORIES: HonorCategoryMeta[] = [
     description: 'Players who featured in winning Women’s Premier League Finals XIs.',
   },
   {
+    honorType: 'franchise_title',
+    slug: 'franchise-titles',
+    label: 'Global Franchise T20 Champions',
+    description: 'Winners of BBL, WBBL, PSL, CPL, WCPL, SA20, ILT20, MLC, The Hundred, LPL, and BPL Finals XIs verified from Cricsheet.',
+  },
+  {
+    honorType: 'domestic_title',
+    slug: 'domestic-titles',
+    label: 'Domestic Championship Winners',
+    description: 'Verified finals winners across Ranji Trophy, Sheffield Shield, Plunket Shield, Vitality T20 Blast, Super Smash, and major domestic cups.',
+  },
+  {
     honorType: 'wisden_five',
     slug: 'wisden-cricketers-of-the-year',
     label: 'Wisden Cricketers of the Year',
@@ -178,7 +229,7 @@ export const HONOR_CATEGORIES: HonorCategoryMeta[] = [
     honorType: 'test_cap',
     slug: 'test-caps',
     label: 'International Test Caps',
-    description: 'Men’s and Women’s international Test match debutants verified in Cricsheet archives.',
+    description: 'Men’s and Women’s international Test match debutants verified from Cricsheet & official national cap lists.',
   },
   {
     honorType: 'odi_cap',
