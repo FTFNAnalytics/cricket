@@ -93,7 +93,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm fast',
     isAllFormat: true,
-    externalIds: { cricsheetId: '462411b3', cricinfoId: '625383', wikidataId: 'Q16226681' },
+    externalIds: { cricsheetId: '462411b3', cricinfoId: '625383', wikidataId: 'Q16227998' },
     pathwaySummary:
       'Scouted by Mumbai Indians directly from Gujarat’s Syed Mushtaq Ali Trophy campaign before developing into a generational all-format fast bowler across IPL, Test, ODI, and T20I cricket.',
     honors: [
@@ -126,7 +126,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
     originClubSlug: 'mumbai-maidans-harris-shield',
-    externalIds: { cricsheetId: '740742ef', cricinfoId: '34102', wikidataId: 'Q3524722' },
+    externalIds: { cricsheetId: '740742ef', cricinfoId: '34102', wikidataId: 'Q3520045' },
     pathwaySummary:
       'Forged on the Mumbai Maidans and Harris Shield schools circuit into Mumbai Ranji dominance, 5 IPL titles as captain, and India’s all-format captaincy.',
     honors: [
@@ -158,7 +158,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     isAllFormat: false,
     u19WorldCupYears: [2020],
     originClubSlug: 'mumbai-maidans-harris-shield',
-    externalIds: { cricsheetId: '30a45b23', cricinfoId: '1151278', wikidataId: 'Q60734864' },
+    externalIds: { cricsheetId: '6c19c6e5', cricinfoId: '1151278', wikidataId: 'Q57586376' },
     pathwaySummary:
       'Grew up living near Azad Maidan in Mumbai, dominated the 2020 U19 World Cup as Player of the Tournament, and rocketed via Mumbai Ranji and Rajasthan Royals into India’s Test and T20I opening slot.',
     honors: [
@@ -190,7 +190,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
     u19WorldCupYears: [2018],
-    externalIds: { cricsheetId: 'a54e8a6b', cricinfoId: '1070173', wikidataId: 'Q28840039' },
+    externalIds: { cricsheetId: 'b4b99816', cricinfoId: '1070173', wikidataId: 'Q28840013' },
     pathwaySummary:
       'Player of the 2018 U19 World Cup who progressed through Punjab Ranji/SMAT into IPL Orange Cap leadership with Gujarat Titans and all-format Indian selection.',
     honors: [
@@ -223,7 +223,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm fast',
     isAllFormat: true,
     originClubSlug: 'penrith-cricket-club',
-    externalIds: { cricsheetId: 'ded9240e', cricinfoId: '489889', wikidataId: 'Q7143343' },
+    externalIds: { cricsheetId: 'ded9240e', cricinfoId: '489889', wikidataId: 'Q7143348' },
     pathwaySummary:
       'Product of Penrith District Cricket Club and NSW Sheffield Shield who became Australia’s World Test Championship and ODI World Cup winning captain plus SRH IPL skipper.',
     honors: [
@@ -256,7 +256,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Legbreak googly',
     isAllFormat: true,
     originClubSlug: 'sutherland-cricket-club',
-    externalIds: { cricsheetId: '30a45b24', cricinfoId: '267192', wikidataId: 'Q3499114' },
+    externalIds: { cricsheetId: '30a45b23', cricinfoId: '267192', wikidataId: 'Q7613970' },
     pathwaySummary:
       'Sutherland Grade Cricket and NSW Sheffield Shield prodigy who evolved from leg-spinning all-rounder into one of Test cricket’s modern batting greats, plus Sydney Sixers and MLC champion.',
     honors: [
@@ -290,7 +290,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
     originClubSlug: 'fitzroy-doncaster-cc',
-    externalIds: { cricsheetId: 'a089f93f', cricinfoId: '325026', wikidataId: 'Q5568989' },
+    externalIds: { cricsheetId: 'b681e71e', cricinfoId: '325026', wikidataId: 'Q4272108' },
     pathwaySummary:
       'Fitzroy Doncaster Premier Cricket and Victorian Shield graduate who became one of global cricket’s most destructive all-format white-ball finishers across BBL, IPL, MLC, and World Cups.',
     honors: [
@@ -323,7 +323,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
     originClubSlug: 'sheffield-collegiate-cc',
-    externalIds: { cricsheetId: 'a343262c', cricinfoId: '303669', wikidataId: 'Q6212088' },
+    externalIds: { cricsheetId: 'a343262c', cricinfoId: '303669', wikidataId: 'Q3180174' },
     pathwaySummary:
       'Developed at Sheffield Collegiate CC and Yorkshire CCC in the County Championship before becoming England’s all-time leading Test run-scorer and 2019 ODI World Cup champion.',
     honors: [
@@ -353,7 +353,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Left-hand bat',
     bowlingStyle: 'Right-arm fast-medium',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a0c1e6d2', cricinfoId: '311158', wikidataId: 'Q4886521' },
+    externalIds: { cricsheetId: 'e087956b', cricinfoId: '311158', wikidataId: 'Q4886521' },
     pathwaySummary:
       'Durham CCC academy graduate who became England’s inspirational Test captain, 2019 ODI & 2022 T20 World Cup finals hero, and IPL MVP.',
     honors: [
@@ -384,7 +384,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm medium',
     isAllFormat: true,
     u19WorldCupYears: [2018],
-    externalIds: { cricsheetId: '0b38472e', cricinfoId: '911707', wikidataId: 'Q28056502' },
+    externalIds: { cricsheetId: '4ae1755b', cricinfoId: '911707', wikidataId: 'Q27914997' },
     pathwaySummary:
       'Captained England U19 in 2018, dominated the County Championship for Yorkshire CCC, and broke into all three England international formats plus PSL, IPL, and The Hundred.',
     honors: [
@@ -416,7 +416,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm fast',
     isAllFormat: true,
     originSchoolSlug: 'st-stithians-college',
-    externalIds: { cricsheetId: 'f90790b3', cricinfoId: '550215', wikidataId: 'Q16734864' },
+    externalIds: { cricsheetId: 'e62dd25d', cricinfoId: '550215', wikidataId: 'Q16225238' },
     pathwaySummary:
       'St Stithians College and DP World Lions fast-bowling prodigy who became South Africa’s spearhead across Test, ODI, T20I, IPL, SA20, and MLC.',
     honors: [
@@ -449,7 +449,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
     u19WorldCupYears: [2008],
-    externalIds: { cricsheetId: 'd027ba9f', cricinfoId: '277906', wikidataId: 'Q3192647' },
+    externalIds: { cricsheetId: 'd027ba9f', cricinfoId: '277906', wikidataId: 'Q3532495' },
     pathwaySummary:
       'Led New Zealand at the 2008 U19 World Cup alongside Virat Kohli’s cohort, climbed via Northern Districts in the Plunket Shield, and captained New Zealand to the inaugural World Test Championship.',
     honors: [
@@ -481,7 +481,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Slow left-arm orthodox',
     isAllFormat: true,
     u19WorldCupYears: [2018],
-    externalIds: { cricsheetId: 'a030f82e', cricinfoId: '959767', wikidataId: 'Q23887439' },
+    externalIds: { cricsheetId: 'ba5e1069', cricinfoId: '959767', wikidataId: 'Q58008279' },
     pathwaySummary:
       'Dual U19 World Cup alumnus (2016 & 2018) and Wellington Firebirds product who burst onto the global stage at the 2023 ODI World Cup before earning CSK IPL and MLC contracts.',
     honors: [
@@ -512,7 +512,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     isAllFormat: true,
     u19WorldCupYears: [2010],
-    externalIds: { cricsheetId: '8a75e999', cricinfoId: '348144', wikidataId: 'Q4837470' },
+    externalIds: { cricsheetId: '8a75e999', cricinfoId: '348144', wikidataId: 'Q4837515' },
     pathwaySummary:
       'Standout in the 2010 and 2012 ICC U19 World Cups who rose through Lahore domestic cricket into Pakistan’s all-format captaincy and PSL all-time leading run-scorer.',
     honors: [
@@ -542,7 +542,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Left-arm fast',
     isAllFormat: true,
     u19WorldCupYears: [2018],
-    externalIds: { cricsheetId: '3112640c', cricinfoId: '1072470', wikidataId: 'Q41187410' },
+    externalIds: { cricsheetId: '45a7e761', cricinfoId: '1072470', wikidataId: 'Q41105190' },
     pathwaySummary:
       'Breakout left-arm quick of the 2018 U19 World Cup who captained Lahore Qalandars to back-to-back PSL titles and leads Pakistan’s all-format pace attack.',
     honors: [
@@ -573,7 +573,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Left-hand bat',
     bowlingStyle: 'Slow left-arm orthodox',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a0a24b3f', cricinfoId: '56143', wikidataId: 'Q3131731' },
+    externalIds: { cricsheetId: '7dc35884', cricinfoId: '56143', wikidataId: 'Q266104' },
     pathwaySummary:
       'Bangladesh’s defining all-format all-rounder and one of the earliest South Asian T20 globetrotters across BPL, IPL, CPL, PSL, and County cricket.',
     honors: [
@@ -606,7 +606,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm fast-medium',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a0c1e991', cricinfoId: '275487', wikidataId: 'Q446060' },
+    externalIds: { cricsheetId: 'be150fc8', cricinfoId: '275487', wikidataId: 'Q600090' },
     pathwaySummary:
       'Premier all-format women’s cricketer in modern history: NSW Breakers foundation, Sydney Sixers WBBL mainstay, 2024 WPL Orange Cap & champion with RCB, and multiple ICC World Cup winner.',
     honors: [
@@ -638,7 +638,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     isAllFormat: true,
     originClubSlug: 'box-hill-cricket-club',
-    externalIds: { cricsheetId: '5b8c830e', cricinfoId: '329336', wikidataId: 'Q6807994' },
+    externalIds: { cricsheetId: '27e003ce', cricinfoId: '329336', wikidataId: 'Q6807995' },
     pathwaySummary:
       'Rose from Box Hill Cricket Club in Melbourne Premier Cricket into the most decorated captain in ICC World Cup history, leading Australia to five global titles and Delhi Capitals to consecutive WPL finals.',
     honors: [
@@ -667,7 +667,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     role: 'batter',
     battingHand: 'Left-hand bat',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a54e8a91', cricinfoId: '597806', wikidataId: 'Q16731884' },
+    externalIds: { cricsheetId: '5d2eda89', cricinfoId: '597806', wikidataId: 'Q16224802' },
     pathwaySummary:
       'Maharashtra domestic prodigy who captained Royal Challengers Bengaluru to the 2024 WPL championship while starring across WBBL, The Hundred, and all three India formats.',
     honors: [
@@ -698,7 +698,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
-    externalIds: { cricsheetId: '3f1c7e4a', cricinfoId: '372317', wikidataId: 'Q5659029' },
+    externalIds: { cricsheetId: '53cd8da6', cricinfoId: '372317', wikidataId: 'Q3525920' },
     pathwaySummary:
       'Punjab domestic pioneer and the first Indian cricketer signed in the WBBL; led Mumbai Indians to the inaugural 2023 WPL title and captains India across all three formats.',
     honors: [
@@ -728,7 +728,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm medium',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a89993c4', cricinfoId: '515905', wikidataId: 'Q16227556' },
+    externalIds: { cricsheetId: 'f3a18a0c', cricinfoId: '515905', wikidataId: 'Q16225429' },
     pathwaySummary:
       'Two-time ICC Women’s Cricketer of the Year, WPL title-winning MVP for Mumbai Indians, Trent Rockets captain in The Hundred, and England’s premier all-format all-rounder.',
     honors: [
@@ -759,7 +759,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Slow left-arm orthodox',
     isAllFormat: true,
-    externalIds: { cricsheetId: '7d5e03a1', cricinfoId: '878039', wikidataId: 'Q25350226' },
+    externalIds: { cricsheetId: 'cdb82f1c', cricinfoId: '878039', wikidataId: 'Q25339050' },
     pathwaySummary:
       'Lancashire pathway left-arm spinner who climbed to #1 in the ICC ODI and T20I rankings while starring across WPL (UP Warriorz), WBBL, and The Hundred.',
     honors: [
@@ -789,7 +789,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm fast-medium',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a909c03b', cricinfoId: '351836', wikidataId: 'Q6766016' },
+    externalIds: { cricsheetId: '63e3b6b3', cricinfoId: '351836', wikidataId: 'Q6766105' },
     pathwaySummary:
       'South Africa’s all-format superstar and one of women’s cricket’s premier franchise globetrotters, excelling across WPL (Delhi Capitals), WBBL, The Hundred, and WCPL.',
     honors: [
@@ -820,7 +820,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm medium',
     isAllFormat: false,
-    externalIds: { cricsheetId: 'a030f821', cricinfoId: '228349', wikidataId: 'Q7562987' },
+    externalIds: { cricsheetId: 'de69af96', cricinfoId: '231740', wikidataId: 'Q7562989' },
     pathwaySummary:
       'Wellington Blaze icon and 2024 ICC Women’s T20 World Cup winning captain with a four-continent franchise passport spanning WPL, WBBL, The Hundred, and WCPL.',
     honors: [
@@ -851,7 +851,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: false,
-    externalIds: { cricsheetId: 'a030f855', cricinfoId: '568001', wikidataId: 'Q18637705' },
+    externalIds: { cricsheetId: 'd32cf49a', cricinfoId: '474308', wikidataId: 'Q21621458' },
     pathwaySummary:
       'Barbados-born West Indies captain and four-league women’s T20 superstar (WPL MVP & champion with MI, WBBL, The Hundred, WCPL).',
     honors: [
@@ -885,7 +885,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Legbreak googly',
     isAllFormat: true,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: '5f547c8b', cricinfoId: '793463', wikidataId: 'Q21622477' },
+    externalIds: { cricsheetId: '5f547c8b', cricinfoId: '793463', wikidataId: 'Q21621685' },
     pathwaySummary:
       'The ultimate modern cricket trajectory: broke through while Afghanistan was an Associate Nation to become the world’s premier T20 globetrotter across 8+ Tier-1 leagues (IPL, BBL, PSL, CPL, SA20, The Hundred, ILT20, MLC) and an all-format captain.',
     honors: [
@@ -920,7 +920,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     role: 'wicketkeeper',
     battingHand: 'Left-hand bat',
     isAllFormat: false,
-    externalIds: { cricsheetId: 'a0a24b99', cricinfoId: '604302', wikidataId: 'Q16227098' },
+    externalIds: { cricsheetId: '3241e3fd', cricinfoId: '604302', wikidataId: 'Q17484247' },
     pathwaySummary:
       'Trinidadian wicketkeeper-batter holding one of world cricket’s fullest T20 franchise passports across 7 Tier-1 leagues (IPL, CPL, PSL, BBL, ILT20, MLC, The Hundred).',
     honors: [
@@ -953,7 +953,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm fast',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'd3868e4c', cricinfoId: '276298', wikidataId: 'Q3528408' },
+    externalIds: { cricsheetId: 'bbd41817', cricinfoId: '276298', wikidataId: 'Q3531349' },
     pathwaySummary:
       'Jamaican power all-rounder who redefined global franchise T20 across 7 Tier-1 leagues (IPL, CPL, BBL, PSL, ILT20, MLC, The Hundred, BPL) alongside two T20 World Cup crowns.',
     honors: [
@@ -988,7 +988,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Left-hand bat',
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a0a24b11', cricinfoId: '230558', wikidataId: 'Q3524317' },
+    externalIds: { cricsheetId: '9d430b40', cricinfoId: '230558', wikidataId: 'Q7640331' },
     pathwaySummary:
       'Trinidad mystery-spin icon and three-time IPL MVP with KKR who has dominated six major global franchise T20 competitions (IPL, CPL, BBL, PSL, ILT20, MLC, The Hundred).',
     honors: [
@@ -1024,7 +1024,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Legbreak googly',
     isAllFormat: false,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: 'a089f112', cricinfoId: '960361', wikidataId: 'Q22957704' },
+    externalIds: { cricsheetId: 'b410bd3d', cricinfoId: '960361', wikidataId: 'Q23884700' },
     pathwaySummary:
       'Nepal’s trailblazing Associate wrist-spinner who became the first Nepalese cricketer in the IPL (Delhi Capitals) and built a six-league franchise career (IPL, BBL, CPL, PSL, BPL) alongside Nepal ODI/T20I records.',
     honors: [
@@ -1058,7 +1058,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     isAssociateBreakthrough: true,
     u19WorldCupYears: [2010],
     originClubSlug: 'mumbai-maidans-harris-shield',
-    externalIds: { cricsheetId: 'c391a82e', cricinfoId: '398513', wikidataId: 'Q16733282' },
+    externalIds: { cricsheetId: 'c8a3f688', cricinfoId: '398513', wikidataId: 'Q47291062' },
     pathwaySummary:
       'Led India’s bowling attack at the 2010 U19 World Cup and played Ranji Trophy for Mumbai before moving to the USA for graduate school and software engineering, later starring for USA at the 2024 T20 World Cup and winning MLC 2024 with Washington Freedom.',
     honors: [
@@ -1088,7 +1088,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm fast-medium',
     isAllFormat: false,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: '8812d9e4', cricinfoId: '1049495', wikidataId: 'Q27917272' },
+    externalIds: { cricsheetId: 'b0eaaac6', cricinfoId: '927119', wikidataId: 'Q22095869' },
     pathwaySummary:
       'Attock-born USA death-bowling specialist who broke through via US club cricket and Global T20 Canada into CPL championship runs with Trinbago Knight Riders, PSL, ILT20, and MLC.',
     honors: [
@@ -1119,7 +1119,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: false,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: 'a0a24c71', cricinfoId: '892749', wikidataId: 'Q47088267' },
+    externalIds: { cricsheetId: 'f1f99156', cricinfoId: '892749', wikidataId: 'Q47009431' },
     pathwaySummary:
       'Dual-national power finisher who made his international debut for Associate nation Singapore before conquering 7 franchise leagues (IPL, BBL, PSL, CPL, The Hundred, ILT20, MLC) and earning Australian white-ball caps.',
     honors: [
@@ -1151,7 +1151,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     role: 'wicketkeeper',
     battingHand: 'Left-hand bat',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a030f89a', cricinfoId: '379140', wikidataId: 'Q21621077' },
+    externalIds: { cricsheetId: 'df5a6881', cricinfoId: '379140', wikidataId: 'Q20981443' },
     pathwaySummary:
       'Spent a decade in South African provincial cricket with Gauteng before emigrating to Wellington in 2017, dominating the Plunket Shield, scoring a double century on Test debut at Lord’s, and winning IPL 2023 with CSK.',
     honors: [
@@ -1183,7 +1183,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     role: 'batter',
     battingHand: 'Left-hand bat',
     isAllFormat: true,
-    externalIds: { cricsheetId: 'a0a24d01', cricinfoId: '24598', wikidataId: 'Q558302' },
+    externalIds: { cricsheetId: 'd2a6c0e6', cricinfoId: '24598', wikidataId: 'Q3522251' },
     pathwaySummary:
       'Dual-national trailblazer who began his ODI career with Associate Ireland before crossing to Middlesex and England, captaining England to their historic 2019 ODI World Cup triumph.',
     honors: [
@@ -1213,7 +1213,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     battingHand: 'Right-hand bat',
     bowlingStyle: 'Right-arm fast',
     isAllFormat: true,
-    externalIds: { cricsheetId: '4c201e33', cricinfoId: '669855', wikidataId: 'Q26251754' },
+    externalIds: { cricsheetId: '5574750c', cricinfoId: '669855', wikidataId: 'Q25714029' },
     pathwaySummary:
       'Represented West Indies U19 before qualifying via Sussex County Cricket Club and British citizenship to bowl the 2019 ODI World Cup Super Over for England and win IPL 2020 MVP.',
     honors: [
@@ -1245,7 +1245,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Slow left-arm orthodox',
     isAllFormat: false,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: '5a33b721', cricinfoId: '47850', wikidataId: 'Q7357054' },
+    externalIds: { cricsheetId: '05c2ca46', cricinfoId: '47850', wikidataId: 'Q11217157' },
     pathwaySummary:
       'Dual-national veteran who played ODI and T20I cricket for South Africa before becoming the competitive backbone of Associate Netherlands, Somerset CCC, and SA20 champions.',
     honors: [
@@ -1274,7 +1274,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: false,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: '6b11e4a0', cricinfoId: '519070', wikidataId: 'Q16227193' },
+    externalIds: { cricsheetId: '95a5e066', cricinfoId: '519070', wikidataId: 'Q18921701' },
     pathwaySummary:
       'Namibia’s inspirational captain and ICC Associate Men’s Cricketer of the Year who guided the Eagles to multiple T20 World Cups and earned franchise recognition in the ILT20.',
     honors: [
@@ -1302,7 +1302,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: false,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: 'a030f991', cricinfoId: '1014215', wikidataId: 'Q50741956' },
+    externalIds: { cricsheetId: '1747ea18', cricinfoId: '794707', wikidataId: 'Q28935471' },
     pathwaySummary:
       'Record-breaking Nepalese T20I all-rounder (9-ball fifty and six sixes in an over) breaking into global franchise leagues including ILT20 and GT20 Canada.',
     honors: [
@@ -1330,7 +1330,7 @@ export const SEED_PLAYERS: PlayerRecord[] = [
     bowlingStyle: 'Right-arm offbreak',
     isAllFormat: true,
     isAssociateBreakthrough: true,
-    externalIds: { cricsheetId: 'a0c1e777', cricinfoId: '303427', wikidataId: 'Q3528409' },
+    externalIds: { cricsheetId: 'cf494ffe', cricinfoId: '303427', wikidataId: 'Q3529797' },
     pathwaySummary:
       'Carried Ireland from Associate giant-killers to Full Member Test status while compiling a five-league global T20 franchise passport across PSL, BPL, The Hundred, SA20, and T20 Blast.',
     honors: [

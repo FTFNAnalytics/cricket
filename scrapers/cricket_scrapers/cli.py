@@ -49,6 +49,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--u19-years", nargs="*", type=int, help="Filter U19 World Cup years")
     parser.add_argument("--wikidata-limit", type=int, default=400, help="Max indexable players per Wikidata P2697 sweep")
     parser.add_argument("--force", action="store_true", help="Force re-download ignoring snapshot cache")
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Conditionally refresh Cricsheet snapshots via If-Modified-Since / ETag (sequential)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Parse & aggregate without writing to PostgreSQL")
     return parser
 
@@ -59,20 +64,23 @@ def main(argv: list[str] | None = None) -> int:
     results = []
 
     if args.wave in {"people", "all"}:
-        results.append(cricsheet_people.run(cache=cache, force=args.force))
+        results.append(cricsheet_people.run(cache=cache, force=args.force, refresh=args.refresh))
     if args.wave in {"intl", "all"}:
-        results.append(cricsheet_intl.run(cache=cache, bundles=args.bundles, force=args.force))
+        results.append(cricsheet_intl.run(cache=cache, bundles=args.bundles, force=args.force, refresh=args.refresh))
     if args.wave in {"franchises", "all"}:
-        results.append(cricsheet_franchises.run(cache=cache, leagues=args.leagues, force=args.force))
+        results.append(cricsheet_franchises.run(cache=cache, leagues=args.leagues, force=args.force, refresh=args.refresh))
     if args.wave in {"domestic", "all"}:
-        results.append(cricsheet_domestic.run(cache=cache, circuits=args.circuits, force=args.force))
+        results.append(cricsheet_domestic.run(cache=cache, circuits=args.circuits, force=args.force, refresh=args.refresh))
     if args.wave in {"honors", "all"}:
-        results.append(cricsheet_honors.run(cache=cache, force=args.force))
+        results.append(cricsheet_honors.run(cache=cache, force=args.force, refresh=args.refresh))
 
     for res in results:
+        aliases = getattr(res, "aliases", None) or []
+        venues = getattr(res, "venues", None) or []
+        extra_str = f" aliases={len(aliases)} venues={len(venues)}" if (aliases or venues) else ""
         print(
             f"[{res.adapter_name}] people={len(res.people)} seasons={len(res.competition_seasons)} "
-            f"player_seasons={len(res.player_seasons)} honors={len(res.honors)}"
+            f"player_seasons={len(res.player_seasons)} honors={len(res.honors)}{extra_str}"
         )
 
     if args.dry_run or not args.database_url:
@@ -82,7 +90,20 @@ def main(argv: list[str] | None = None) -> int:
     loader = PostgresLoader(args.database_url)
     for res in results:
         if res.people:
-            loader.upsert_people(res.people)
+            psummary = loader.upsert_people(res.people)
+            if res.adapter_name == "cricsheet_people":
+                print(
+                    f"[cricsheet_people] persons_upserted={psummary.persons_upserted} "
+                    f"external_ids_upserted={psummary.external_ids_upserted}"
+                )
+        aliases = getattr(res, "aliases", None) or []
+        if aliases:
+            a_cnt = loader.upsert_person_aliases(aliases)
+            print(f"[{res.adapter_name}] aliases_inserted={a_cnt}")
+        venues = getattr(res, "venues", None) or []
+        if venues:
+            v_cnt = loader.upsert_venues(venues)
+            print(f"[{res.adapter_name}] venues_upserted={v_cnt}")
         if res.competition_seasons:
             loader.upsert_competition_seasons(res.competition_seasons)
         if res.player_seasons:

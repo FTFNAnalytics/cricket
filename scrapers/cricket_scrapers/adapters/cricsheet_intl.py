@@ -5,10 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..cache import SnapshotCache
-from ..http import fetch_bytes
 from ..models import CricketFormat, Gender, HonorRecord
 from .base import AdapterResult
-from .cricsheet_common import aggregate_cricsheet_matches, parse_cricsheet_zip_bytes
+from .cricsheet_common import aggregate_cricsheet_matches, fetch_cricsheet_bytes, parse_cricsheet_zip_bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,11 +59,16 @@ def derive_cap_honors(aggregates, honor_type: str, label: str) -> list[HonorReco
     ]
 
 
-def run(cache: SnapshotCache, bundles: list[str] | None = None, force: bool = False) -> AdapterResult:
+def run(
+    cache: SnapshotCache,
+    bundles: list[str] | None = None,
+    force: bool = False,
+    refresh: bool = False,
+) -> AdapterResult:
     result = AdapterResult(adapter_name="cricsheet_intl")
     selected = [b for b in INTL_BUNDLES if not bundles or b.key in bundles]
     for spec in selected:
-        raw = fetch_bytes(spec.url, cache=cache, suffix=".zip", force=force)
+        raw = fetch_cricsheet_bytes(spec.url, cache=cache, suffix=".zip", force=force, refresh=refresh)
         matches = parse_cricsheet_zip_bytes(raw)
         metas, aggs = aggregate_cricsheet_matches(
             matches,

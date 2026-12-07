@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 CricketFormat = Literal[
     "test",
@@ -18,6 +18,35 @@ CricketFormat = Literal[
 CoverageStatus = Literal["planned", "roster_only", "matchday_sheets", "full_stats"]
 Gender = Literal["men", "women"]
 PlayerRole = Literal["batter", "bowler", "all_rounder", "wicketkeeper"]
+
+EXTERNAL_SOURCE_MAP: dict[str, str] = {
+    "cricsheet": "cricsheet",
+    "wikidata": "wikidata",
+    "cricinfo": "cricinfo_key",
+    "cricinfo_key": "cricinfo_key",
+    "cricbuzz": "cricbuzz_key",
+    "cricbuzz_key": "cricbuzz_key",
+    "cricketarchive": "cricketarchive_key",
+    "cricketarchive_key": "cricketarchive_key",
+    "pulse": "pulse_key",
+    "pulse_key": "pulse_key",
+    "bcci": "bcci_key",
+    "bcci_key": "bcci_key",
+    "nvplay": "nvplay_key",
+    "nvplay_key": "nvplay_key",
+}
+
+
+def _default_dismissal_kinds() -> dict[str, int]:
+    return {
+        "bowled": 0,
+        "lbw": 0,
+        "caught": 0,
+        "caught_and_bowled": 0,
+        "stumped": 0,
+        "run_out": 0,
+        "other": 0,
+    }
 
 
 @dataclass(slots=True)
@@ -39,6 +68,44 @@ class PersonRecord:
     origin_club_slug: str | None = None
     origin_school_slug: str | None = None
     source_url: str | None = None
+    extra_external_ids: list[tuple[str, str]] = field(default_factory=list)
+
+    def iter_external_ids(self) -> list[tuple[str, str]]:
+        """Return deduplicated (canonical_db_source_id, external_id) pairs across primary and extra keys."""
+        seen: set[tuple[str, str]] = set()
+        out: list[tuple[str, str]] = []
+        pairs: list[tuple[str, str]] = list(self.external_ids.items())
+        pairs.extend(self.extra_external_ids)
+        if self.cricsheet_id:
+            pairs.insert(0, ("cricsheet", self.cricsheet_id))
+        for raw_src, raw_val in pairs:
+            db_src = EXTERNAL_SOURCE_MAP.get((raw_src or "").strip().lower())
+            val = (raw_val or "").strip()
+            if not db_src or not val:
+                continue
+            key = (db_src, val)
+            if key not in seen:
+                seen.add(key)
+                out.append(key)
+        return out
+
+
+@dataclass(slots=True)
+class PersonAliasRecord:
+    cricsheet_id: str
+    alias_name: str
+    normalized_alias: str
+    source_id: str = "cricsheet"
+
+
+@dataclass(slots=True)
+class VenueRecord:
+    slug: str
+    name: str
+    city: str | None = None
+    country: str | None = None
+    cricinfo_venue_id: str | None = None
+    source_id: str = "cricsheet"
 
 
 @dataclass(slots=True)
@@ -89,6 +156,24 @@ class PlayerSeasonAggregate:
     stumpings: int = 0
     source_id: str = "cricsheet"
     source_url: str | None = None
+    not_outs: int = 0
+    fours: int = 0
+    sixes: int = 0
+    ducks: int = 0
+    dot_balls_faced: int = 0
+    dismissal_kinds: dict[str, int] = field(default_factory=_default_dismissal_kinds)
+    innings_bowled: int = 0
+    maidens: int = 0
+    four_wickets: int = 0
+    ten_wickets: int = 0
+    best_bowling_wickets: int = 0
+    best_bowling_runs: int | None = None
+    wides: int = 0
+    noballs: int = 0
+    balls_per_over: int = 6
+    run_outs: int = 0
+    player_of_match: int = 0
+    advanced_stats: dict[str, Any] = field(default_factory=dict)
 
     @property
     def batting_avg(self) -> float | None:
@@ -104,7 +189,8 @@ class PlayerSeasonAggregate:
 
     @property
     def overs_bowled(self) -> float:
-        complete, rem = divmod(self.balls_bowled, 6)
+        bpo = self.balls_per_over if self.balls_per_over > 0 else 6
+        complete, rem = divmod(self.balls_bowled, bpo)
         return float(f"{complete}.{rem}")
 
     @property
@@ -117,13 +203,60 @@ class PlayerSeasonAggregate:
     def economy(self) -> float | None:
         if self.balls_bowled == 0:
             return None
-        return round(self.runs_conceded / (self.balls_bowled / 6.0), 2)
+        bpo = self.balls_per_over if self.balls_per_over > 0 else 6
+        return round(self.runs_conceded / (self.balls_bowled / float(bpo)), 2)
 
     @property
     def highest_score_str(self) -> str | None:
         if self.innings_batted == 0:
             return None
         return f"{self.highest_score}{'*' if self.highest_not_out else ''}"
+
+    @property
+    def best_bowling_str(self) -> str | None:
+        if self.innings_bowled == 0 or self.best_bowling_runs is None:
+            return None
+        return f"{self.best_bowling_wickets}/{self.best_bowling_runs}"
+
+    @property
+    def bowling_strike_rate(self) -> float | None:
+        if self.wickets == 0 or self.balls_bowled == 0:
+            return None
+        return round(self.balls_bowled / self.wickets, 2)
+
+    def build_advanced_stats(self) -> dict[str, Any]:
+        """Build the canonical 20-key JSONB payload matching PROJECT.md and mv_player_format_career."""
+        bpo = self.balls_per_over if self.balls_per_over > 0 else 6
+        return {
+            "balls_faced": int(self.balls_faced),
+            "not_outs": int(self.not_outs),
+            "fours": int(self.fours),
+            "sixes": int(self.sixes),
+            "ducks": int(self.ducks),
+            "dot_balls_faced": int(self.dot_balls_faced),
+            "dismissals": {
+                "bowled": int(self.dismissal_kinds.get("bowled", 0)),
+                "lbw": int(self.dismissal_kinds.get("lbw", 0)),
+                "caught": int(self.dismissal_kinds.get("caught", 0)),
+                "caught_and_bowled": int(self.dismissal_kinds.get("caught_and_bowled", 0)),
+                "stumped": int(self.dismissal_kinds.get("stumped", 0)),
+                "run_out": int(self.dismissal_kinds.get("run_out", 0)),
+                "other": int(self.dismissal_kinds.get("other", 0)),
+            },
+            "innings_bowled": int(self.innings_bowled),
+            "balls_bowled": int(self.balls_bowled),
+            "runs_conceded": int(self.runs_conceded),
+            "maidens": int(self.maidens),
+            "four_wickets": int(self.four_wickets),
+            "ten_wickets": int(self.ten_wickets),
+            "best_bowling": self.best_bowling_str,
+            "bowling_strike_rate": self.bowling_strike_rate,
+            "wides": int(self.wides),
+            "noballs": int(self.noballs),
+            "balls_per_over": int(bpo),
+            "run_outs": int(self.run_outs),
+            "player_of_match": int(self.player_of_match),
+        }
 
 
 @dataclass(slots=True)
