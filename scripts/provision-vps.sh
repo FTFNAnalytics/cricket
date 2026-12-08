@@ -28,8 +28,8 @@ else
   sudo -u longroad git -C /srv/long-road-cricket/releases/initial reset --hard origin/main
 fi
 cd /srv/long-road-cricket/releases/initial
-sudo -u longroad npm ci
-sudo -u longroad SITE_URL="https://${DOMAIN}" PUBLIC_SITE_URL="https://${DOMAIN}" npm run build
+sudo -u longroad HOME=/srv/long-road-cricket npm_config_cache=/srv/long-road-cricket/.npm-cache npm ci
+sudo -u longroad HOME=/srv/long-road-cricket npm_config_cache=/srv/long-road-cricket/.npm-cache SITE_URL="https://${DOMAIN}" PUBLIC_SITE_URL="https://${DOMAIN}" npm run build
 ln -sfn /srv/long-road-cricket/releases/initial /srv/long-road-cricket/current
 
 echo "==> 3. Provisioning PostgreSQL database longroad_cricket (role: ${DB_USER})"
@@ -64,9 +64,9 @@ ALTER MATERIALIZED VIEW mv_player_format_career OWNER TO ${DB_USER};
 
 echo "==> 4. Installing Python 3.12 scraper venv"
 if [ ! -d /srv/long-road-cricket/venv ]; then
-  sudo -u longroad python3 -m venv /srv/long-road-cricket/venv
+  sudo -u longroad HOME=/srv/long-road-cricket python3 -m venv /srv/long-road-cricket/venv
 fi
-sudo -u longroad /srv/long-road-cricket/venv/bin/pip install -q -e /srv/long-road-cricket/current/scrapers
+sudo -u longroad HOME=/srv/long-road-cricket PIP_CACHE_DIR=/srv/long-road-cricket/.pip-cache /srv/long-road-cricket/venv/bin/pip install -q -e /srv/long-road-cricket/current/scrapers
 
 echo "==> 5. Writing /etc/long-road-cricket/env"
 cat >/etc/long-road-cricket/env <<EOF
