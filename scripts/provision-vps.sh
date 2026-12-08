@@ -7,7 +7,8 @@ set -euo pipefail
 # Optional: pass DB_DUMP_PATH=/tmp/longroad_cricket_victory_snapshot.dump to restore the full 44,785-player snapshot immediately.
 
 DOMAIN="${DOMAIN:?Set DOMAIN, e.g. thelongroadcricket.com}"
-DB_PASS="${DB_PASS:?Set DB_PASS for PostgreSQL longroad user}"
+DB_USER="${DB_USER:-longroad_cricket}"
+DB_PASS="${DB_PASS:?Set DB_PASS for PostgreSQL user}"
 GA4_ID="${GA4_ID:-}"
 REPO_URL="${REPO_URL:-https://github.com/FTFNAnalytics/cricket.git}"
 DB_DUMP_PATH="${DB_DUMP_PATH:-}"
@@ -31,17 +32,17 @@ sudo -u longroad npm ci
 sudo -u longroad SITE_URL="https://${DOMAIN}" PUBLIC_SITE_URL="https://${DOMAIN}" npm run build
 ln -sfn /srv/long-road-cricket/releases/initial /srv/long-road-cricket/current
 
-echo "==> 3. Provisioning PostgreSQL database longroad_cricket"
-sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='longroad'" | grep -q 1 || \
-  sudo -u postgres psql -c "CREATE ROLE longroad LOGIN PASSWORD '${DB_PASS}';"
-sudo -u postgres psql -c "ALTER ROLE longroad WITH PASSWORD '${DB_PASS}';"
+echo "==> 3. Provisioning PostgreSQL database longroad_cricket (role: ${DB_USER})"
+sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 || \
+  sudo -u postgres psql -c "CREATE ROLE ${DB_USER} LOGIN PASSWORD '${DB_PASS}';"
+sudo -u postgres psql -c "ALTER ROLE ${DB_USER} WITH PASSWORD '${DB_PASS}';"
 sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='longroad_cricket'" | grep -q 1 || \
-  sudo -u postgres createdb -O longroad longroad_cricket
+  sudo -u postgres createdb -O "${DB_USER}" longroad_cricket
 
 if [ -n "$DB_DUMP_PATH" ] && [ -f "$DB_DUMP_PATH" ]; then
   echo "==> 3b. Restoring full PostgreSQL snapshot from ${DB_DUMP_PATH}"
   sudo -u postgres psql -d longroad_cricket -c "CREATE EXTENSION IF NOT EXISTS pgcrypto; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
-  sudo -u postgres pg_restore --clean --if-exists --no-owner --role=longroad -d longroad_cricket "$DB_DUMP_PATH"
+  sudo -u postgres pg_restore --clean --if-exists --no-owner --role="${DB_USER}" -d longroad_cricket "$DB_DUMP_PATH" || true
 else
   echo "==> 3b. Applying SQL migrations 001..004"
   sudo -u postgres psql -d longroad_cricket -f /srv/long-road-cricket/current/supabase/migrations/001_core_schema.sql
@@ -51,14 +52,14 @@ else
 fi
 
 sudo -u postgres psql -d longroad_cricket -c "
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO longroad;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO longroad;
-ALTER MATERIALIZED VIEW mv_player_career_summary OWNER TO longroad;
-ALTER MATERIALIZED VIEW mv_team_alumni OWNER TO longroad;
-ALTER MATERIALIZED VIEW mv_competition_pathways OWNER TO longroad;
-ALTER MATERIALIZED VIEW mv_t20_globetrotters OWNER TO longroad;
-ALTER MATERIALIZED VIEW mv_all_format_players OWNER TO longroad;
-ALTER MATERIALIZED VIEW mv_player_format_career OWNER TO longroad;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${DB_USER};
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${DB_USER};
+ALTER MATERIALIZED VIEW mv_player_career_summary OWNER TO ${DB_USER};
+ALTER MATERIALIZED VIEW mv_team_alumni OWNER TO ${DB_USER};
+ALTER MATERIALIZED VIEW mv_competition_pathways OWNER TO ${DB_USER};
+ALTER MATERIALIZED VIEW mv_t20_globetrotters OWNER TO ${DB_USER};
+ALTER MATERIALIZED VIEW mv_all_format_players OWNER TO ${DB_USER};
+ALTER MATERIALIZED VIEW mv_player_format_career OWNER TO ${DB_USER};
 "
 
 echo "==> 4. Installing Python 3.12 scraper venv"
@@ -69,7 +70,7 @@ sudo -u longroad /srv/long-road-cricket/venv/bin/pip install -q -e /srv/long-roa
 
 echo "==> 5. Writing /etc/long-road-cricket/env"
 cat >/etc/long-road-cricket/env <<EOF
-DATABASE_URL=postgresql://longroad:${DB_PASS}@127.0.0.1:5432/longroad_cricket
+DATABASE_URL=postgresql://${DB_USER}:${DB_PASS}@127.0.0.1:5432/longroad_cricket
 SITE_URL=https://${DOMAIN}
 PUBLIC_SITE_URL=https://${DOMAIN}
 PUBLIC_SITE_NAME="The Long Road: Cricket"
