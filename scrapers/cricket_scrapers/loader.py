@@ -716,7 +716,12 @@ class PostgresLoader:
                     )
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (competition_id, season_label) DO UPDATE SET
-                      coverage_status = EXCLUDED.coverage_status,
+                      coverage_status = CASE
+                        WHEN competition_seasons.coverage_status = 'full_stats' OR EXCLUDED.coverage_status = 'full_stats' THEN 'full_stats'
+                        WHEN competition_seasons.coverage_status = 'matchday_sheets' OR EXCLUDED.coverage_status = 'matchday_sheets' THEN 'matchday_sheets'
+                        WHEN competition_seasons.coverage_status = 'roster_only' OR EXCLUDED.coverage_status = 'roster_only' THEN 'roster_only'
+                        ELSE EXCLUDED.coverage_status
+                      END,
                       matches_tracked = CASE
                         WHEN EXCLUDED.source_id = 'cricsheet' THEN EXCLUDED.matches_tracked
                         ELSE GREATEST(competition_seasons.matches_tracked, EXCLUDED.matches_tracked)
@@ -725,8 +730,16 @@ class PostgresLoader:
                         WHEN EXCLUDED.source_id = 'cricsheet' THEN EXCLUDED.players_tracked
                         ELSE GREATEST(competition_seasons.players_tracked, EXCLUDED.players_tracked)
                       END,
-                      source_id = COALESCE(EXCLUDED.source_id, competition_seasons.source_id),
-                      source_url = COALESCE(EXCLUDED.source_url, competition_seasons.source_url),
+                      source_id = CASE
+                        WHEN competition_seasons.coverage_status = 'full_stats' AND EXCLUDED.coverage_status <> 'full_stats'
+                          THEN competition_seasons.source_id
+                        ELSE COALESCE(EXCLUDED.source_id, competition_seasons.source_id)
+                      END,
+                      source_url = CASE
+                        WHEN competition_seasons.coverage_status = 'full_stats' AND EXCLUDED.coverage_status <> 'full_stats'
+                          THEN competition_seasons.source_url
+                        ELSE COALESCE(EXCLUDED.source_url, competition_seasons.source_url)
+                      END,
                       updated_at = NOW()
                     """,
                     (
@@ -798,7 +811,8 @@ class PostgresLoader:
                   stumpings INTEGER,
                   advanced_stats JSONB NOT NULL DEFAULT '{}'::jsonb,
                   source_id TEXT,
-                  source_url TEXT
+                  source_url TEXT,
+                  external_id TEXT
                 ) ON COMMIT DROP
                 """
             )
@@ -810,14 +824,15 @@ class PostgresLoader:
                   team_slug, format, matches, innings_batted, runs, highest_score,
                   batting_avg, strike_rate, fifties, hundreds, overs_bowled,
                   wickets, bowling_avg, economy, five_wickets, catches, stumpings,
-                  advanced_stats, source_id, source_url
+                  advanced_stats, source_id, source_url, external_id
                 ) FROM STDIN
                 """
             ) as copy:
                 for r in items:
                     cs_id = r.cricsheet_id.strip().lower() if r.cricsheet_id else None
                     wd_qid = r.wikidata_qid.strip().upper() if r.wikidata_qid else None
-                    if not cs_id and not wd_qid:
+                    ext_id = r.external_id.strip() if r.external_id else None
+                    if not cs_id and not wd_qid and not ext_id:
                         summary.queued_for_review += 1
                         continue
                     adv_json = json.dumps(r.advanced_stats or {}, separators=(",", ":"), sort_keys=True)
@@ -858,6 +873,7 @@ class PostgresLoader:
                                 adv_json,
                                 r.source_id,
                                 r.source_url,
+                                ext_id,
                             )
                         )
                     else:
@@ -888,6 +904,7 @@ class PostgresLoader:
                                 adv_json,
                                 r.source_id,
                                 r.source_url,
+                                ext_id,
                             )
                         )
 
@@ -900,8 +917,8 @@ class PostgresLoader:
                   overs_bowled, wickets, bowling_avg, economy, five_wickets,
                   catches, stumpings, advanced_stats, source_id, source_url
                 )
-                SELECT DISTINCT ON (COALESCE(pei_cs.person_id, pei_wd.person_id), cs.id, t.id)
-                  COALESCE(pei_cs.person_id, pei_wd.person_id),
+                SELECT DISTINCT ON (COALESCE(pei_cs.person_id, pei_wd.person_id, pei_ext.person_id), cs.id, t.id)
+                  COALESCE(pei_cs.person_id, pei_wd.person_id, pei_ext.person_id),
                   c.id, cs.id, t.id,
                   s.season_label, s.season_start_year, c.format, s.matches, s.innings_batted,
                   s.runs, s.highest_score, s.batting_avg, s.strike_rate, s.fifties, s.hundreds,
@@ -912,28 +929,47 @@ class PostgresLoader:
                   ON pei_cs.source_id = 'cricsheet' AND pei_cs.external_id = s.cricsheet_id
                 LEFT JOIN person_external_ids pei_wd
                   ON pei_wd.source_id = 'wikidata' AND pei_wd.external_id = s.wikidata_qid
+                LEFT JOIN person_external_ids pei_ext
+                  ON pei_ext.source_id = s.source_id AND pei_ext.external_id = s.external_id
+                JOIN persons p
+                  ON p.id = COALESCE(pei_cs.person_id, pei_wd.person_id, pei_ext.person_id)
                 JOIN competitions c ON c.slug = s.competition_slug
                 JOIN competition_seasons cs ON cs.competition_id = c.id AND cs.season_label = s.season_label
                 JOIN teams t ON t.slug = s.team_slug
-                WHERE COALESCE(pei_cs.person_id, pei_wd.person_id) IS NOT NULL
-                ORDER BY COALESCE(pei_cs.person_id, pei_wd.person_id), cs.id, t.id, s.matches DESC
+                WHERE (
+                  s.matches > 0
+                  OR (
+                    p.gender = c.gender
+                    AND cs.coverage_status = 'roster_only'
+                    AND NOT EXISTS (
+                      SELECT 1
+                      FROM player_seasons ps_ex
+                      JOIN competition_seasons cs_ex ON cs_ex.id = ps_ex.competition_season_id
+                      WHERE ps_ex.person_id = p.id
+                        AND ps_ex.competition_id = c.id
+                        AND ps_ex.team_id = t.id
+                        AND cs_ex.coverage_status IN ('full_stats', 'matchday_sheets')
+                    )
+                  )
+                )
+                ORDER BY COALESCE(pei_cs.person_id, pei_wd.person_id, pei_ext.person_id), cs.id, t.id, s.matches DESC
                 ON CONFLICT (person_id, competition_season_id, team_id) DO UPDATE SET
                   format = EXCLUDED.format,
-                  matches = EXCLUDED.matches,
-                  innings_batted = EXCLUDED.innings_batted,
-                  runs = EXCLUDED.runs,
-                  highest_score = EXCLUDED.highest_score,
-                  batting_avg = EXCLUDED.batting_avg,
-                  strike_rate = EXCLUDED.strike_rate,
-                  fifties = EXCLUDED.fifties,
-                  hundreds = EXCLUDED.hundreds,
-                  overs_bowled = EXCLUDED.overs_bowled,
-                  wickets = EXCLUDED.wickets,
-                  bowling_avg = EXCLUDED.bowling_avg,
-                  economy = EXCLUDED.economy,
-                  five_wickets = EXCLUDED.five_wickets,
-                  catches = EXCLUDED.catches,
-                  stumpings = EXCLUDED.stumpings,
+                  matches = GREATEST(player_seasons.matches, EXCLUDED.matches),
+                  innings_batted = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.innings_batted ELSE player_seasons.innings_batted END,
+                  runs = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.runs ELSE player_seasons.runs END,
+                  highest_score = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.highest_score ELSE player_seasons.highest_score END,
+                  batting_avg = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.batting_avg ELSE player_seasons.batting_avg END,
+                  strike_rate = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.strike_rate ELSE player_seasons.strike_rate END,
+                  fifties = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.fifties ELSE player_seasons.fifties END,
+                  hundreds = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.hundreds ELSE player_seasons.hundreds END,
+                  overs_bowled = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.overs_bowled ELSE player_seasons.overs_bowled END,
+                  wickets = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.wickets ELSE player_seasons.wickets END,
+                  bowling_avg = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.bowling_avg ELSE player_seasons.bowling_avg END,
+                  economy = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.economy ELSE player_seasons.economy END,
+                  five_wickets = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.five_wickets ELSE player_seasons.five_wickets END,
+                  catches = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.catches ELSE player_seasons.catches END,
+                  stumpings = CASE WHEN EXCLUDED.matches > 0 OR player_seasons.matches = 0 THEN EXCLUDED.stumpings ELSE player_seasons.stumpings END,
                   advanced_stats = CASE
                     WHEN EXCLUDED.advanced_stats <> '{}'::jsonb THEN EXCLUDED.advanced_stats
                     ELSE player_seasons.advanced_stats
@@ -2838,6 +2874,61 @@ class PostgresLoader:
             "caps_inserted": caps_inserted,
             "codes_backfilled": codes_backfilled,
         }
+
+    def fetch_existing_norm_names_with_years(self) -> dict[str, list[int | None]]:
+        """Return normalized_name -> list of approximate career/birth years for era-aware homonym guards."""
+        out: dict[str, list[int | None]] = {}
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                WITH ps_yr AS (
+                  SELECT
+                    person_id,
+                    MIN(season_start_year) FILTER (
+                      WHERE season_start_year > 1800 AND source_id <> 'wikidata'
+                    ) AS first_yr
+                  FROM player_seasons
+                  GROUP BY person_id
+                )
+                SELECT
+                  p.normalized_name,
+                  COALESCE(
+                    CASE WHEN p.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM p.birth_date)::int + 22 ELSE NULL END,
+                    py.first_yr
+                  ) AS approx_yr
+                FROM persons p
+                LEFT JOIN ps_yr py ON py.person_id = p.id
+                """
+            )
+            for norm, yr in cur.fetchall():
+                if norm:
+                    out.setdefault(str(norm), []).append(int(yr) if yr is not None else None)
+            cur.execute(
+                """
+                WITH ps_yr AS (
+                  SELECT
+                    person_id,
+                    MIN(season_start_year) FILTER (
+                      WHERE season_start_year > 1800 AND source_id <> 'wikidata'
+                    ) AS first_yr
+                  FROM player_seasons
+                  GROUP BY person_id
+                )
+                SELECT
+                  pa.normalized_alias,
+                  COALESCE(
+                    CASE WHEN p.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM p.birth_date)::int + 22 ELSE NULL END,
+                    py.first_yr
+                  ) AS approx_yr
+                FROM person_aliases pa
+                JOIN persons p ON p.id = pa.person_id
+                LEFT JOIN ps_yr py ON py.person_id = p.id
+                """
+            )
+            for norm, yr in cur.fetchall():
+                if norm:
+                    out.setdefault(str(norm), []).append(int(yr) if yr is not None else None)
+        return out
 
     def refresh_materialized_views(self) -> None:
         with self._connect() as conn, conn.cursor() as cur:

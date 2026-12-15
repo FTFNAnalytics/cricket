@@ -428,6 +428,24 @@ export function selectTeamSquad(
     sq.seasonLabel === season ||
     (seasonSlug.length > 0 && slugifySegment(sq.seasonLabel) === seasonSlug);
 
+  const pickRichest = (candidates: readonly TeamSeasonSquad[]): TeamSeasonSquad | undefined => {
+    if (candidates.length === 0) return undefined;
+    let best = candidates[0];
+    let bestHasStats = best.players.some((p) => p.matches > 0) ? 1 : 0;
+    for (let i = 1; i < candidates.length; i += 1) {
+      const cand = candidates[i];
+      const candHasStats = cand.players.some((p) => p.matches > 0) ? 1 : 0;
+      if (
+        candHasStats > bestHasStats ||
+        (candHasStats === bestHasStats && cand.players.length > best.players.length)
+      ) {
+        best = cand;
+        bestHasStats = candHasStats;
+      }
+    }
+    return best;
+  };
+
   if (comp && season) {
     const exact = seasons.find(
       (s) => s.competitionSlug.toLowerCase() === comp && matchesSeason(s),
@@ -439,7 +457,7 @@ export function selectTeamSquad(
     if (byComp) return byComp;
   }
   if (season) {
-    const bySeason = seasons.find(matchesSeason);
+    const bySeason = pickRichest(seasons.filter(matchesSeason));
     if (bySeason) return bySeason;
   }
   return seasons[0];

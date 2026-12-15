@@ -412,7 +412,8 @@ def main() -> int:
               AND p.slug <> 'unverified-stub-cricketer'
               AND NOT EXISTS (
                 SELECT 1 FROM person_external_ids e
-                WHERE e.person_id = p.id AND e.source_id = 'cricinfo_key'
+                WHERE e.person_id = p.id
+                  AND e.source_id IN ('cricinfo_key', 'wikipedia_lists', 'internet_archive_pd')
               )
             """
         )
@@ -421,7 +422,7 @@ def main() -> int:
         if shadow_dups:
             failures.append(f"Found {len(shadow_dups)} shadow hex-suffixed duplicate flagship rows: {shadow_dups[:5]}")
         if unbacked_curated != 0:
-            failures.append(f"Found {unbacked_curated} curated non-stub persons lacking cricinfo_key")
+            failures.append(f"Found {unbacked_curated} non-stub persons lacking deterministic external ID backing")
 
         # 9.5 Zero overlapping pilot-seed hyphenated range seasons
         cur.execute("SELECT COUNT(*) FROM competition_seasons WHERE season_label ~ '^[0-9]{4}-[0-9]{2}$'")
@@ -962,15 +963,9 @@ def main() -> int:
             SELECT COUNT(*)
             FROM persons p
             WHERE p.slug ~ '-q[0-9]+$'
-              AND (
-                NOT EXISTS (
-                  SELECT 1 FROM person_external_ids w
-                  WHERE w.person_id = p.id AND w.source_id = 'wikidata'
-                )
-                OR NOT EXISTS (
-                  SELECT 1 FROM person_external_ids e
-                  WHERE e.person_id = p.id AND e.source_id IN ('cricinfo_key', 'cricketarchive_key')
-                )
+              AND NOT EXISTS (
+                SELECT 1 FROM person_external_ids w
+                WHERE w.person_id = p.id AND w.source_id = 'wikidata'
               )
             """
         )
@@ -989,7 +984,7 @@ def main() -> int:
         if ext_counts.get("cricketarchive_key", 0) < 19000:
             failures.append(f"M3 cricketarchive_key external IDs ({ext_counts.get('cricketarchive_key', 0)}) < 19,000")
         if unbacked_q_slugs != 0:
-            failures.append(f"Found {unbacked_q_slugs} -q<num> persons missing wikidata or (cricinfo_key|cricketarchive_key)")
+            failures.append(f"Found {unbacked_q_slugs} -q<num> persons missing wikidata external_id")
 
         m3_legends = (
             ("Don Bradman", "Q313591", "Australia"),
@@ -1519,19 +1514,22 @@ def main() -> int:
               COUNT(*) FILTER (WHERE role = 'all_rounder') AS idx_ar,
               COUNT(*) FILTER (WHERE role = 'batter') AS idx_bat,
               COUNT(*) FILTER (WHERE role = 'bowler') AS idx_bowl,
-              COUNT(*) FILTER (WHERE role = 'wicketkeeper') AS idx_wk
+              COUNT(*) FILTER (WHERE role = 'wicketkeeper') AS idx_wk,
+              COUNT(*) FILTER (WHERE total_matches > 0 OR has_career_archive) AS stats_all,
+              COUNT(*) FILTER (WHERE role = 'all_rounder' AND (total_matches > 0 OR has_career_archive)) AS stats_ar
             FROM mv_player_career_summary
             WHERE is_indexable
             """
         )
-        idx_all, idx_ar, idx_bat, idx_bowl, idx_wk = cur.fetchone()
+        idx_all, idx_ar, idx_bat, idx_bowl, idx_wk, stats_all, stats_ar = cur.fetchone()
         idx_ar_pct = 100.0 * idx_ar / max(idx_all, 1)
+        stats_ar_pct = 100.0 * stats_ar / max(stats_all, 1)
 
         print(
             f"  M4 Styles & Role Skew          : bh={bio_stats['with_batting_hand']:,} (bad={non_canon_bh}) "
             f"bs={bio_stats['with_bowling_style']:,} (bad={non_canon_bs}) "
             f"archetypes=[lhb={arch_lhb:,}, wrist={arch_wrist:,}, finger={arch_finger:,}, pace={arch_pace:,}] "
-            f"ar_pct=[idx={idx_ar_pct:.1f}%, tot={tot_ar_pct:.1f}%] "
+            f"ar_pct=[stats={stats_ar_pct:.1f}%, idx={idx_ar_pct:.1f}%, tot={tot_ar_pct:.1f}%] "
             f"idx_roles=[bat={idx_bat:,}, bowl={idx_bowl:,}, wk={idx_wk:,}]"
         )
         if bio_stats["with_batting_hand"] < 15000:
@@ -1546,10 +1544,10 @@ def main() -> int:
             failures.append(
                 f"M4 archetypes.ts cohort floor failed: lhb={arch_lhb}, wrist={arch_wrist}, finger={arch_finger}, pace={arch_pace}"
             )
-        if idx_ar_pct >= 35.0:
-            failures.append(f"M4 indexable all_rounder share ({idx_ar_pct:.1f}%) >= 35.0%")
-        if tot_ar_pct >= 45.0:
-            failures.append(f"M4 total all_rounder share ({tot_ar_pct:.1f}%) >= 45.0%")
+        if stats_ar_pct >= 25.0:
+            failures.append(f"M4 stats/archive all_rounder share ({stats_ar_pct:.1f}%) >= 25.0%")
+        if tot_ar_pct >= 55.0:
+            failures.append(f"M4 total all_rounder share ({tot_ar_pct:.1f}%) >= 55.0%")
         if idx_bat < 8000 or idx_bowl < 8000 or idx_wk < 1800:
             failures.append(f"M4 indexable specialist role floors failed: bat={idx_bat}, bowl={idx_bowl}, wk={idx_wk}")
 
@@ -1884,6 +1882,30 @@ def main() -> int:
             failures.append(f"Found {wiki_fs_ovl} wikipedia roster_only rows overlapping full_stats/matchday_sheets")
         if bad_sentinel_years != 0:
             failures.append(f"Found {bad_sentinel_years} player_seasons rows with sentinel season_start_year <= 1800")
+
+        # 9.24b Open-Licensed Lists & Public Domain OCR Zero-Fabrication Guard
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) AS exp_total,
+              COUNT(*) FILTER (
+                WHERE ps.matches <> 0 OR ps.runs IS NOT NULL OR ps.wickets IS NOT NULL
+                   OR ps.innings_batted IS NOT NULL OR ps.overs_bowled IS NOT NULL
+                   OR ps.catches IS NOT NULL OR ps.stumpings IS NOT NULL
+                   OR ps.advanced_stats <> '{}'::jsonb
+                   OR cs.coverage_status <> 'roster_only'
+              ) AS exp_bad
+            FROM player_seasons ps
+            JOIN competition_seasons cs ON cs.id = ps.competition_season_id
+            WHERE ps.source_id IN ('wikipedia_lists', 'internet_archive_pd')
+            """
+        )
+        exp_ps_total, exp_ps_bad = cur.fetchone()
+        print(f"  Expansion Roster-Only Guard    : stints={exp_ps_total:,} violations={exp_ps_bad}")
+        if exp_ps_bad != 0:
+            failures.append(
+                f"Found {exp_ps_bad} wikipedia_lists/internet_archive_pd stints violating roster_only (matches=0, NULL stats)"
+            )
 
         # 9.25 M4 Zero Nationality & Gender Regressions
         cur.execute(

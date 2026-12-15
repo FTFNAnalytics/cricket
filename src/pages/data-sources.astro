@@ -34,14 +34,21 @@ import Badge from '../components/Badge.astro';
             <td data-label="Source"><strong><a href="https://www.wikidata.org">Wikidata</a></strong></td>
             <td data-label="License"><Badge variant="slate">CC0 1.0 Public Domain</Badge></td>
             <td data-label="Role">
-              Global professional cricketer registry expansion (<code>P2697</code> ESPNcricinfo / <code>P2698</code> CricketArchive), biographical metadata (<code>P21</code> gender, <code>P569</code> DOB, <code>P19</code>/<code>P131</code> birthplace), cricket nationality (<code>P1532</code>/<code>P27</code>), schools &amp; universities (<code>P69</code>), domestic/county/grade clubs (<code>P54</code>), honors (<code>P166</code>), and deterministic <code>enwiki</code> sitelinks.
+              Full global cricketer registry expansion (<code>P2697</code> ESPNcricinfo, <code>P2698</code> CricketArchive, and <code>P106=Q12299841</code> verified human cricketers), biographical metadata (<code>P21</code> gender, <code>P569</code> DOB, <code>P19</code>/<code>P131</code> birthplace), cricket nationality (<code>P1532</code>/<code>P27</code>), schools &amp; universities (<code>P69</code>), domestic/county/grade clubs (<code>P54</code>), honors (<code>P166</code>), and deterministic <code>enwiki</code> sitelinks.
             </td>
           </tr>
           <tr>
             <td data-label="Source"><strong><a href="https://en.wikipedia.org">Wikimedia / English Wikipedia</a></strong></td>
             <td data-label="License"><Badge variant="gold">CC-BY-SA 4.0 · Attribution Required</Badge></td>
             <td data-label="Role">
-              Deterministic <code>QID → enwiki</code> sitelink enrichment via the Wikimedia Action API: canonical <code>&#123;&#123;Infobox cricketer&#125;&#125;</code> batting hand, 12-value bowling style, playing role, <code>roster_only</code> domestic timelines, strictly separated historical <code>player_career_totals</code> career archives (with <code>source_url</code> &amp; <code>as_of_date</code>), and official Test/ODI/T20I cap numbers (Men’s &amp; Women’s, Full Members &amp; Associates).
+              Deterministic <code>QID → enwiki</code> sitelink enrichment via the Wikimedia Action API: canonical <code>&#123;&#123;Infobox cricketer&#125;&#125;</code> batting hand, 12-value bowling style, playing role, <code>roster_only</code> domestic timelines, strictly separated historical <code>player_career_totals</code> career archives (with <code>source_url</code> &amp; <code>as_of_date</code>), official Test/ODI/T20I cap numbers, and 480+ county/state/MCC/university cricketer lists &amp; tournament squads (<code>wikipedia_lists</code>).
+            </td>
+          </tr>
+          <tr>
+            <td data-label="Source"><strong><a href="https://archive.org">Internet Archive Pre-1929 Public Domain Cricket Archives</a></strong></td>
+            <td data-label="License"><Badge variant="slate">Public Domain (Pre-1929)</Badge></td>
+            <td data-label="Role">
+              Strict OCR extraction from 23 digitized pre-1929 Public Domain cricket annuals, tour books, and guides (<em>Spalding’s Official Cricket Guide</em>, <em>The American Cricket Annual</em>, <em>The American Cricketer</em>, <em>Sixty Years of Canadian Cricket</em>, <em>The Canadian Cricketer’s Guide</em>, <em>History of the Staten Island Cricket &amp; Tennis Club</em>, and early West Indian/Indian tour records). Stored strictly as <code>roster_only</code> club appearances with zero OCR numeric stat fabrication.
             </td>
           </tr>
           <tr>
@@ -64,7 +71,10 @@ import Badge from '../components/Badge.astro';
         <strong>Wikidata (CC0 1.0):</strong> Structured entity identifiers, schools, clubs, and biographical statements are derived from <a href="https://www.wikidata.org">Wikidata</a> under the CC0 1.0 Universal Public Domain Dedication.
       </li>
       <li>
-        <strong>Wikipedia / Wikimedia Contributors (CC-BY-SA 4.0):</strong> Historical career-level archive tables (<code>player_career_totals</code>), playing styles, and official cap lists incorporate text and structured infobox data from <a href="https://en.wikipedia.org">English Wikipedia</a> contributors licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA 4.0</a>. Every career archive row links directly back to its source article URL.
+        <strong>Wikipedia / Wikimedia Contributors (CC-BY-SA 4.0):</strong> Historical career-level archive tables (<code>player_career_totals</code>), playing styles, official cap lists, and county/state/club cricketer lists incorporate text and structured data from <a href="https://en.wikipedia.org">English Wikipedia</a> contributors licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA 4.0</a>. Every career archive row links directly back to its source article URL.
+      </li>
+      <li>
+        <strong>Internet Archive Pre-1929 Public Domain Works:</strong> Historical 1860–1917 North American, Canadian, West Indian, and Indian club rosters are extracted from 23 digitized pre-1929 Public Domain cricket publications hosted by the <a href="https://archive.org">Internet Archive</a>, with direct item provenance links and strictly <code>roster_only</code> coverage.
       </li>
     </ul>
   </article>

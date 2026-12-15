@@ -1367,6 +1367,125 @@ def _is_compatible_non_infobox_title(existing_full_name: str, candidate_title: s
     return surname_token in candidate_tokens
 
 
+_PROSE_WK_RE = re.compile(
+    r"(?<!occasional\s)(?<!part-time\s)\bwicket[- ]?keeper\b",
+    re.IGNORECASE,
+)
+_PROSE_ALLROUNDER_RE = re.compile(r"\ball[- ]?rounder\b", re.IGNORECASE)
+_PROSE_BAT_HAND_RE = re.compile(
+    r"\b(right[- ]handed|left[- ]handed)\s+(?:opening\s+|middle[- ]order\s+|top[- ]order\s+)?(?:batsm[ae]n|batter|batswoman)\b",
+    re.IGNORECASE,
+)
+_PROSE_BOWL_STYLE_RE = re.compile(
+    r"\b("
+    r"(?:right|left)[- ]arm\s+(?:fast[- ]medium|medium[- ]fast|fast|medium|off[- ]?break|leg[- ]?break|orthodox|unorthodox|wrist[- ]?spin|chinaman|slow)"
+    r"|slow\s+left[- ]arm\s+orthodox"
+    r"|left[- ]arm\s+orthodox"
+    r"|leg[- ]?break(?:\s+googly)?"
+    r"|off[- ]?break"
+    r")\b",
+    re.IGNORECASE,
+)
+_PROSE_BATTER_ROLE_RE = re.compile(
+    r"\b(?:opening|middle[- ]order|top[- ]order|right[- ]handed|left[- ]handed|specialist)?\s*(?:batsm[ae]n|batter|batswoman)\b",
+    re.IGNORECASE,
+)
+_PROSE_BOWLER_ROLE_RE = re.compile(
+    r"\b(?:fast|pace|seam|spin|slow|medium[- ]fast|fast[- ]medium|medium|leg[- ]?spin|off[- ]?spin|leg[- ]?break|off[- ]?break|left[- ]arm|right[- ]arm)\s+bowler\b",
+    re.IGNORECASE,
+)
+_PROSE_BOWLED_RE = re.compile(r"\b(?:bowled|bowler|bowling)\b", re.IGNORECASE)
+_PROSE_OCCASIONAL_BOWL_RE = re.compile(r"\b(?:occasional|part-time)\s+(?:[a-z-]+\s+){0,3}bowler\b", re.IGNORECASE)
+_PROSE_LEAD_NAT_RE = re.compile(
+    r"\b(?:is|was)\s+an?\s+(English|Australian|Indian|Pakistani|South African|New Zealand|West Indian|Sri Lankan|Bangladeshi|Zimbabwean|Irish|Scottish|Dutch|Kenyan|Canadian|American|Bermudian|Namibian|Nepalese|Afghan|Welsh)\s+(?:former\s+|international\s+|first[- ]class\s+|Test\s+|women'?s\s+)?cricketer\b",
+    re.IGNORECASE,
+)
+_PROSE_DEMONYM_TO_NATION: dict[str, str] = {
+    "english": "England",
+    "australian": "Australia",
+    "indian": "India",
+    "pakistani": "Pakistan",
+    "south african": "South Africa",
+    "new zealand": "New Zealand",
+    "west indian": "West Indies",
+    "sri lankan": "Sri Lanka",
+    "bangladeshi": "Bangladesh",
+    "zimbabwean": "Zimbabwe",
+    "irish": "Ireland",
+    "scottish": "Scotland",
+    "dutch": "Netherlands",
+    "kenyan": "Kenya",
+    "canadian": "Canada",
+    "american": "United States",
+    "bermudian": "Bermuda",
+    "namibian": "Namibia",
+    "nepalese": "Nepal",
+    "afghan": "Afghanistan",
+    "welsh": "England",
+}
+
+
+def _extract_lead_prose(wikitext: str) -> str:
+    """Extract cleaned lead prose (first ~1,200 chars before first == section) with templates/refs stripped."""
+    head = wikitext.split("\n==", 1)[0]
+    head = re.sub(r"<ref[^>]*>.*?</ref>", " ", head, flags=re.IGNORECASE | re.DOTALL)
+    head = re.sub(r"<ref[^/>]*/>", " ", head, flags=re.IGNORECASE)
+    for _ in range(6):
+        nxt = re.sub(r"\{\{[^{}]*\}\}", " ", head)
+        if nxt == head:
+            break
+        head = nxt
+    head = re.sub(r"\[\[(?:[^|\]]+\|)?([^\]]+)\]\]", r"\1", head)
+    head = re.sub(r"'''?", "", head)
+    head = re.sub(r"\s+", " ", head).strip()
+    return head[:1200]
+
+
+def _extract_prose_bio_hints(wikitext: str) -> tuple[str | None, str | None, PlayerRole | None, str | None]:
+    """Conservatively extract (batting_hand, bowling_style, role, nationality) from Wikipedia cricketer lead prose."""
+    prose = _extract_lead_prose(wikitext)
+    if not prose:
+        return None, None, None, None
+
+    bat_hand: str | None = None
+    m_bat = _PROSE_BAT_HAND_RE.search(prose)
+    if m_bat:
+        cand = normalize_batting_hand(m_bat.group(1))
+        if cand in CANONICAL_BATTING_HANDS:
+            bat_hand = cand
+
+    bowl_style: str | None = None
+    m_bowl = _PROSE_BOWL_STYLE_RE.search(prose)
+    if m_bowl:
+        cand = normalize_bowling_style(m_bowl.group(1))
+        if cand in CANONICAL_BOWLING_STYLES:
+            bowl_style = cand
+
+    role: PlayerRole | None = None
+    if _PROSE_WK_RE.search(prose):
+        role = "wicketkeeper"
+    elif _PROSE_ALLROUNDER_RE.search(prose):
+        role = "all_rounder"
+    else:
+        has_batter = bool(_PROSE_BATTER_ROLE_RE.search(prose))
+        has_bowler_noun = bool(_PROSE_BOWLER_ROLE_RE.search(prose))
+        has_any_bowl = bool(_PROSE_BOWLED_RE.search(prose)) or (bowl_style is not None)
+        occasional_bowl = bool(_PROSE_OCCASIONAL_BOWL_RE.search(prose))
+        if has_batter and (not has_any_bowl or occasional_bowl):
+            role = "batter"
+        elif has_bowler_noun and not has_batter:
+            role = "bowler"
+
+    nat: str | None = None
+    m_nat = _PROSE_LEAD_NAT_RE.search(prose)
+    if m_nat:
+        cand_nat = _PROSE_DEMONYM_TO_NATION.get(m_nat.group(1).strip().lower())
+        if cand_nat in CANONICAL_CRICKET_NATIONS:
+            nat = cand_nat
+
+    return bat_hand, bowl_style, role, nat
+
+
 def parse_cricketer_page(
     qid: str,
     resolved_title: str,
@@ -1377,8 +1496,9 @@ def parse_cricketer_page(
     """Parse a single Wikipedia cricketer page (section 0) into enrichment, career totals, and club stints."""
     params, depth = find_cricketer_infobox_params(wikitext)
     source_url = f"https://en.wikipedia.org/wiki/{urllib.parse.quote(resolved_title.replace(' ', '_'))}"
+    prose_bat, prose_bowl, prose_role, prose_nat = _extract_prose_bio_hints(wikitext)
     if params is None:
-        sd_nat = _extract_short_description_nation(wikitext)
+        sd_nat = _extract_short_description_nation(wikitext) or prose_nat
         if sd_nat not in CANONICAL_CRICKET_NATIONS:
             sd_nat = None
         is_non_person_disambig = bool(_DISAMBIG_NON_PERSON_PARENS_RE.search(resolved_title))
@@ -1407,12 +1527,15 @@ def parse_cricketer_page(
                 clean_title_cand,
             )
         )
-        if sd_nat is None and not title_expands:
+        if sd_nat is None and not title_expands and prose_bat is None and prose_bowl is None and prose_role is None:
             return None
         enrichment = InfoboxEnrichmentRecord(
             wikidata_qid=qid,
             source_url=source_url,
             full_name=clean_title_cand,
+            batting_hand=prose_bat,
+            bowling_style=prose_bowl,
+            role=prose_role,
             nationality=sd_nat,
             source_id="wikipedia",
         )
@@ -1429,14 +1552,14 @@ def parse_cricketer_page(
 
     batting_hand = normalize_batting_hand(params.get("batting"))
     if batting_hand not in CANONICAL_BATTING_HANDS:
-        batting_hand = None
+        batting_hand = prose_bat
 
     bowling_style = normalize_bowling_style(params.get("bowling"))
     if bowling_style not in CANONICAL_BOWLING_STYLES:
-        bowling_style = None
+        bowling_style = prose_bowl
 
     role_raw = normalize_infobox_role(params.get("role"))
-    role: PlayerRole | None = role_raw  # type: ignore[assignment]
+    role: PlayerRole | None = role_raw or prose_role  # type: ignore[assignment]
 
     birth_date = parse_birth_date(params.get("birth_date"))
     birth_city, birth_region = parse_birth_place(params.get("birth_place"))

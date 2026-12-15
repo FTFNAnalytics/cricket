@@ -36,6 +36,8 @@ EXTERNAL_SOURCE_MAP: dict[str, str] = {
     "bcci_key": "bcci_key",
     "nvplay": "nvplay_key",
     "nvplay_key": "nvplay_key",
+    "wikipedia_lists": "wikipedia_lists",
+    "internet_archive_pd": "internet_archive_pd",
 }
 
 
@@ -186,6 +188,7 @@ class PlayerSeasonAggregate:
     player_of_match: int = 0
     advanced_stats: dict[str, Any] = field(default_factory=dict)
     wikidata_qid: str | None = None
+    external_id: str | None = None
 
     @property
     def batting_avg(self) -> float | None:

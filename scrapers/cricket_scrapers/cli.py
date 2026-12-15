@@ -14,10 +14,12 @@ from .adapters import (
     cricsheet_honors,
     cricsheet_intl,
     cricsheet_people,
+    internet_archive_pd,
     u19_world_cups,
     wikidata_bulk,
     wikipedia_caps,
     wikipedia_infobox,
+    wikipedia_lists,
 )
 from .cache import SnapshotCache
 from .loader import PostgresLoader
@@ -26,7 +28,7 @@ from .loader import PostgresLoader
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cricket-scrapers",
-        description="The Long Road: Cricket — Open Cricsheet, Wikimedia U19, Associates & Wikidata CC0 ingestion CLI",
+        description="The Long Road: Cricket — Open Cricsheet, Wikimedia U19, Associates, Wikidata CC0, Wikipedia Lists & Public Domain OCR CLI",
     )
     parser.add_argument(
         "wave",
@@ -41,6 +43,8 @@ def build_parser() -> argparse.ArgumentParser:
             "venues-enrich",
             "wikipedia-infobox",
             "wikipedia-caps",
+            "wikipedia-lists",
+            "public-domain-ocr",
             "u19",
             "associates",
             "enrich",
@@ -58,6 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--infobox-limit", type=int, default=0, help="Max enwiki sitelinks to harvest in wikipedia-infobox (<=0 for unlimited)")
     parser.add_argument("--caps-nations", nargs="*", help="Filter canonical nations for wikipedia-caps")
     parser.add_argument("--caps-limit", type=int, default=0, help="Max discovered cap list pages to parse in wikipedia-caps (<=0 for unlimited)")
+    parser.add_argument("--lists-limit", type=int, default=0, help="Max team list pages to parse in wikipedia-lists (<=0 for unlimited)")
+    parser.add_argument("--squads-limit", type=int, default=0, help="Max squad pages to parse in wikipedia-lists (<=0 for unlimited)")
     parser.add_argument("--force", action="store_true", help="Force re-download ignoring snapshot cache")
     parser.add_argument(
         "--refresh",
@@ -119,6 +125,24 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"[wikipedia_caps] discovered={cap_res.pages_discovered} fetched={cap_res.pages_fetched} "
                 f"parsed={cap_res.rows_parsed} matched={cap_res.rows_matched_db} (dry-run)"
+            )
+        if args.wave == "wikipedia-lists":
+            wl_res = wikipedia_lists.run(
+                cache=cache,
+                list_limit=args.lists_limit,
+                squad_limit=args.squads_limit,
+                force=args.force,
+            )
+            print(
+                f"[wikipedia_lists] lists={wl_res.track_a_lists_parsed} squads={wl_res.track_b_squads_parsed} "
+                f"new_wd={wl_res.new_wikidata_cricketers} new_hist={wl_res.new_redlink_or_unlinked_cricketers} "
+                f"stints={wl_res.roster_stints_emitted} (dry-run)"
+            )
+        if args.wave == "public-domain-ocr":
+            pd_res = internet_archive_pd.run(cache=cache, force=args.force)
+            print(
+                f"[public_domain_ocr] volumes={pd_res.volumes_processed} failed={pd_res.volumes_failed} "
+                f"unique={pd_res.unique_ocr_players} emitted={pd_res.new_players_emitted} (dry-run)"
             )
         if args.wave == "venues-enrich":
             venue_bindings = wikidata_bulk.fetch_bulk_venue_countries(cache=cache, force=args.force)
@@ -204,10 +228,11 @@ def main(argv: list[str] | None = None) -> int:
             sweep.enwiki_sitelinks,
             sweep.p2697_sitelink_count,
             sweep.p2698_only_sitelink_count,
+            p106_only_count=sweep.p106_only_sitelink_count,
         )
         print(
             f"[wikidata_registry] fetched={len(sweep.people)} collisions={len(sweep.collisions)} "
-            f"enwiki_sitelinks={len(sweep.enwiki_sitelinks)} ({sitelinks_path})",
+            f"enwiki_sitelinks={len(sweep.enwiki_sitelinks)} (p106_only={sweep.p106_only_sitelink_count}) ({sitelinks_path})",
             flush=True,
         )
         reg_summary = loader.upsert_people(sweep.people)
@@ -328,6 +353,53 @@ def main(argv: list[str] | None = None) -> int:
             f"disambig_rej={cap_res.disambiguation_rejected} gender_skip={cap_res.gender_mismatch_skipped} "
             f"dup_cap_skip={cap_res.duplicate_cap_skipped} unmatched={cap_res.unmatched_or_missing_qid} "
             f"db={cap_stats}",
+            flush=True,
+        )
+        loader.refresh_materialized_views()
+
+    if args.wave == "wikipedia-lists":
+        existing_qids = loader.fetch_all_wikidata_qids()
+        existing_norms = loader.fetch_existing_norm_names_with_years()
+        qid_gender = loader.fetch_qid_to_gender_map()
+        wl_res = wikipedia_lists.run(
+            cache=cache,
+            existing_qids=existing_qids,
+            existing_norm_names=existing_norms,
+            existing_qid_gender=qid_gender,
+            list_limit=args.lists_limit,
+            squad_limit=args.squads_limit,
+            force=args.force,
+        )
+        p_sum = loader.upsert_people(wl_res.people) if wl_res.people else None
+        if wl_res.competition_seasons:
+            loader.upsert_competition_seasons(wl_res.competition_seasons)
+        ps_sum = loader.upsert_player_seasons(wl_res.player_seasons) if wl_res.player_seasons else None
+        print(
+            f"[wikipedia_lists] lists={wl_res.track_a_lists_parsed} squads={wl_res.track_b_squads_parsed} "
+            f"blue_resolved={wl_res.blue_links_resolved} new_wd={wl_res.new_wikidata_cricketers} "
+            f"new_hist={wl_res.new_redlink_or_unlinked_cricketers} new_sitelinks={len(wl_res.new_enwiki_sitelinks)} "
+            f"persons_upserted={p_sum.persons_upserted if p_sum else 0} "
+            f"stints_upserted={ps_sum.player_seasons_upserted if ps_sum else 0}",
+            flush=True,
+        )
+        loader.refresh_materialized_views()
+
+    if args.wave == "public-domain-ocr":
+        existing_norms = loader.fetch_existing_norm_names_with_years()
+        pd_res = internet_archive_pd.run(
+            cache=cache,
+            existing_norm_names=existing_norms,
+            force=args.force,
+        )
+        p_sum = loader.upsert_people(pd_res.people) if pd_res.people else None
+        if pd_res.competition_seasons:
+            loader.upsert_competition_seasons(pd_res.competition_seasons)
+        ps_sum = loader.upsert_player_seasons(pd_res.player_seasons) if pd_res.player_seasons else None
+        print(
+            f"[public_domain_ocr] volumes={pd_res.volumes_processed} failed={pd_res.volumes_failed} "
+            f"unique_ocr={pd_res.unique_ocr_players} emitted={pd_res.new_players_emitted} "
+            f"persons_upserted={p_sum.persons_upserted if p_sum else 0} "
+            f"stints_upserted={ps_sum.player_seasons_upserted if ps_sum else 0}",
             flush=True,
         )
         loader.refresh_materialized_views()

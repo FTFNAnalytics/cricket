@@ -711,6 +711,7 @@ class BulkRegistrySweepResult:
     p2698_only_sitelink_count: int
     p54_by_qid: dict[str, list[tuple[str, str]]]
     qid_to_cricinfo: dict[str, str]
+    p106_only_sitelink_count: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -791,6 +792,7 @@ def write_enwiki_sitelinks(
     sitelinks: dict[str, str],
     p2697_count: int,
     p2698_only_count: int,
+    p106_only_count: int = 0,
 ) -> Path:
     root = Path(cache_dir)
     root.mkdir(parents=True, exist_ok=True)
@@ -804,6 +806,7 @@ def write_enwiki_sitelinks(
         "count": len(sorted_links),
         "p2697_count": int(p2697_count),
         "p2698_only_count": int(p2698_only_count),
+        "p106_only_count": int(p106_only_count),
         "sitelinks": sorted_links,
     }
     tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
@@ -846,7 +849,7 @@ def _select_best_label(
 
 
 def _fetch_p54_lean(cache: SnapshotCache, force: bool = False) -> tuple[dict[str, list[tuple[str, str]]], dict[str, str]]:
-    """Fetch lean P54 (team QIDs) for P2697 + P2698-only and resolve distinct team labels in 300-QID batches."""
+    """Fetch lean P54 (team QIDs) for P2697 + P2698-only + P106-only cricketers and resolve distinct team labels in 300-QID batches."""
     q7a = """
     SELECT ?item ?cid ?team WHERE {
       ?item wdt:P31 wd:Q5 ;
@@ -863,6 +866,15 @@ def _fetch_p54_lean(cache: SnapshotCache, force: bool = False) -> tuple[dict[str
       FILTER NOT EXISTS { ?item wdt:P2697 [] . }
     }
     """
+    q7c = """
+    SELECT ?item ?team WHERE {
+      ?item wdt:P31 wd:Q5 ;
+            wdt:P106 wd:Q12299841 ;
+            wdt:P54 ?team .
+      FILTER NOT EXISTS { ?item wdt:P2697 [] . }
+      FILTER NOT EXISTS { ?item wdt:P2698 [] . }
+    }
+    """
     raw_pairs: dict[str, set[str]] = {}
     qid_to_cid: dict[str, str] = {}
     all_team_qids: set[str] = set()
@@ -877,12 +889,13 @@ def _fetch_p54_lean(cache: SnapshotCache, force: bool = False) -> tuple[dict[str
             if cid and item_q not in qid_to_cid:
                 qid_to_cid[item_q] = cid
 
-    for row in _run_sparql(q7b, cache=cache, force=force):
-        item_q = _extract_qid((row.get("item") or {}).get("value"))
-        team_q = _extract_qid((row.get("team") or {}).get("value"))
-        if item_q and team_q:
-            raw_pairs.setdefault(item_q, set()).add(team_q)
-            all_team_qids.add(team_q)
+    for q_extra in (q7b, q7c):
+        for row in _run_sparql(q_extra, cache=cache, force=force):
+            item_q = _extract_qid((row.get("item") or {}).get("value"))
+            team_q = _extract_qid((row.get("team") or {}).get("value"))
+            if item_q and team_q:
+                raw_pairs.setdefault(item_q, set()).add(team_q)
+                all_team_qids.add(team_q)
 
     team_labels = _fetch_entity_labels(all_team_qids, cache=cache, force=force)
     p54_by_qid: dict[str, list[tuple[str, str]]] = {}
@@ -904,8 +917,8 @@ def fetch_bulk_cricketer_registry(
     force: bool = False,
 ) -> BulkRegistrySweepResult:
     """
-    Execute the timeout-proof lean Wikidata CC0 global cricketer registry sweep across all P2697
-    and P2698-only human cricketers (~36.3k total, ~25.8k net-new).
+    Execute the timeout-proof lean Wikidata CC0 global cricketer registry sweep across ALL P2697,
+    P2698-only, and P106=Q12299841-only verified human cricketers (~41.5k+ total).
     """
     known_cids = existing_cricinfo_ids or set()
     db_ctx = existing_db_context or {}
@@ -1008,13 +1021,45 @@ def fetch_bulk_cricketer_registry(
             elif lang == "mul":
                 mul_labels[qid] = lbl
 
-    all_kept_qids = kept_p2697_qids | kept_p2698_only_qids
+    # Q2c: P106=Q12299841-only verified human cricketers (no P2697 and no P2698)
+    q2c = """
+    SELECT ?item ?gender ?label (LANG(?label) AS ?lang) WHERE {
+      ?item wdt:P31 wd:Q5 ;
+            wdt:P106 wd:Q12299841 .
+      FILTER NOT EXISTS { ?item wdt:P2697 [] . }
+      FILTER NOT EXISTS { ?item wdt:P2698 [] . }
+      OPTIONAL { ?item wdt:P21 ?gender . }
+      OPTIONAL {
+        ?item rdfs:label ?label .
+        FILTER(LANG(?label) IN ("en", "mul"))
+      }
+    }
+    """
+    kept_p106_only_qids: set[str] = set()
+    for row in _run_sparql(q2c, cache=cache, force=force):
+        qid = _extract_qid((row.get("item") or {}).get("value"))
+        if not qid or qid in kept_p2697_qids or qid in kept_p2698_only_qids:
+            continue
+        kept_p106_only_qids.add(qid)
+        g_qid = _extract_qid((row.get("gender") or {}).get("value"))
+        if g_qid and qid not in gender_by_qid:
+            gender_by_qid[qid] = g_qid
+        lbl = _clean_label((row.get("label") or {}).get("value"))
+        lang = (row.get("lang") or {}).get("value", "").strip().lower()
+        if lbl:
+            if lang == "en":
+                en_labels[qid] = lbl
+            elif lang == "mul":
+                mul_labels[qid] = lbl
 
-    # Q3a & Q3b: P569 DOB
+    all_kept_qids = kept_p2697_qids | kept_p2698_only_qids | kept_p106_only_qids
+
+    # Q3a, Q3b & Q3c: P569 DOB
     dob_by_qid: dict[str, Any] = {}
     for q_dob in (
         "SELECT ?item ?dob WHERE { ?item wdt:P2697 [] ; wdt:P569 ?dob . }",
         "SELECT ?item ?dob WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P2698 [] ; wdt:P569 ?dob . FILTER NOT EXISTS { ?item wdt:P2697 [] . } }",
+        "SELECT ?item ?dob WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P569 ?dob . FILTER NOT EXISTS { ?item wdt:P2697 [] . } FILTER NOT EXISTS { ?item wdt:P2698 [] . } }",
     ):
         for row in _run_sparql(q_dob, cache=cache, force=force):
             qid = _extract_qid((row.get("item") or {}).get("value"))
@@ -1024,11 +1069,12 @@ def fetch_bulk_cricketer_registry(
             if parsed:
                 dob_by_qid[qid] = parsed
 
-    # Q4a & Q4b: P19 birthplace QIDs
+    # Q4a, Q4b & Q4c_items: P19 birthplace QIDs
     place_by_qid: dict[str, str] = {}
     for q_p19 in (
         "SELECT ?item ?place WHERE { ?item wdt:P2697 [] ; wdt:P19 ?place . }",
         "SELECT ?item ?place WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P2698 [] ; wdt:P19 ?place . FILTER NOT EXISTS { ?item wdt:P2697 [] . } }",
+        "SELECT ?item ?place WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P19 ?place . FILTER NOT EXISTS { ?item wdt:P2697 [] . } FILTER NOT EXISTS { ?item wdt:P2698 [] . } }",
     ):
         for row in _run_sparql(q_p19, cache=cache, force=force):
             qid = _extract_qid((row.get("item") or {}).get("value"))
@@ -1085,7 +1131,7 @@ def fetch_bulk_cricketer_registry(
             if pq and nq and nq in UK_NATION_QID_MAP and pq not in uk_place_to_nation:
                 uk_place_to_nation[pq] = UK_NATION_QID_MAP[nq]
 
-    # Q5a & Q5b: P1532 (country for sport) & P27 (citizenship) QIDs
+    # Q5a, Q5b & Q5c: P1532 (country for sport) & P27 (citizenship) QIDs
     p1532_by_qid: dict[str, list[str]] = {}
     p27_by_qid: dict[str, list[str]] = {}
     country_qids: set[str] = set()
@@ -1093,6 +1139,7 @@ def fetch_bulk_cricketer_registry(
     for q_p1532 in (
         "SELECT ?item ?c WHERE { ?item wdt:P2697 [] ; wdt:P1532 ?c . }",
         "SELECT ?item ?c WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P2698 [] ; wdt:P1532 ?c . FILTER NOT EXISTS { ?item wdt:P2697 [] . } }",
+        "SELECT ?item ?c WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P1532 ?c . FILTER NOT EXISTS { ?item wdt:P2697 [] . } FILTER NOT EXISTS { ?item wdt:P2698 [] . } }",
     ):
         for row in _run_sparql(q_p1532, cache=cache, force=force):
             qid = _extract_qid((row.get("item") or {}).get("value"))
@@ -1106,6 +1153,7 @@ def fetch_bulk_cricketer_registry(
     for q_p27 in (
         "SELECT ?item ?c WHERE { ?item wdt:P2697 [] ; wdt:P27 ?c . }",
         "SELECT ?item ?c WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P2698 [] ; wdt:P27 ?c . FILTER NOT EXISTS { ?item wdt:P2697 [] . } }",
+        "SELECT ?item ?c WHERE { ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 ; wdt:P27 ?c . FILTER NOT EXISTS { ?item wdt:P2697 [] . } FILTER NOT EXISTS { ?item wdt:P2698 [] . } }",
     ):
         for row in _run_sparql(q_p27, cache=cache, force=force):
             qid = _extract_qid((row.get("item") or {}).get("value"))
@@ -1116,13 +1164,14 @@ def fetch_bulk_cricketer_registry(
                     lst.append(cq)
                 country_qids.add(cq)
 
-    # Q5c: Distinct country labels (all ~135 countries in 1 batch)
+    # Q5d: Distinct country labels (all ~135 countries in 1 batch)
     country_labels = _fetch_entity_labels(country_qids, cache=cache, force=force)
 
-    # Q6a & Q6b: enwiki sitelinks
+    # Q6a, Q6b & Q6c: enwiki sitelinks
     enwiki_sitelinks: dict[str, str] = {}
     p2697_sitelink_count = 0
     p2698_only_sitelink_count = 0
+    p106_only_sitelink_count = 0
 
     q6a = """
     SELECT ?item ?title WHERE {
@@ -1156,6 +1205,24 @@ def fetch_bulk_cricketer_registry(
         if qid and title and qid in kept_p2698_only_qids and qid not in enwiki_sitelinks:
             enwiki_sitelinks[qid] = title
             p2698_only_sitelink_count += 1
+
+    q6c = """
+    SELECT ?item ?title WHERE {
+      ?item wdt:P31 wd:Q5 ;
+            wdt:P106 wd:Q12299841 .
+      FILTER NOT EXISTS { ?item wdt:P2697 [] . }
+      FILTER NOT EXISTS { ?item wdt:P2698 [] . }
+      ?article schema:about ?item ;
+               schema:isPartOf <https://en.wikipedia.org/> ;
+               schema:name ?title .
+    }
+    """
+    for row in _run_sparql(q6c, cache=cache, force=force):
+        qid = _extract_qid((row.get("item") or {}).get("value"))
+        title = (row.get("title") or {}).get("value", "").strip()
+        if qid and title and qid in kept_p106_only_qids and qid not in enwiki_sitelinks:
+            enwiki_sitelinks[qid] = title
+            p106_only_sitelink_count += 1
 
     # Q7: Lean P54 sports teams + distinct team labels (reused for BOTH nationality AND clubs!)
     p54_by_qid, qid_to_cid_p54 = _fetch_p54_lean(cache=cache, force=force)
@@ -1289,11 +1356,12 @@ def fetch_bulk_cricketer_registry(
         p2698_only_sitelink_count=p2698_only_sitelink_count,
         p54_by_qid=p54_by_qid,
         qid_to_cricinfo=qid_to_cricinfo,
+        p106_only_sitelink_count=p106_only_sitelink_count,
     )
 
 
 # ---------------------------------------------------------------------------
-# Expanded P69 Schools (Lean QID-only + 300-QID VALUES batches, P2697 + P2698-only)
+# Expanded P69 Schools (Lean QID-only + 300-QID VALUES batches, P2697 + P2698 + P106-only)
 # ---------------------------------------------------------------------------
 
 def _classify_school_type(school_name: str) -> str:
@@ -1305,7 +1373,7 @@ def _classify_school_type(school_name: str) -> str:
 
 def fetch_bulk_schools(cache: SnapshotCache, force: bool = False) -> list[SchoolLink]:
     """
-    Fetch Wikidata P69 (educated at) school/university links across BOTH P2697 and P2698-only cricketers.
+    Fetch Wikidata P69 (educated at) school/university links across P2697, P2698-only, and P106-only cricketers.
     Uses lean QID pairs + sorted 300-QID VALUES metadata batches (timeout-proof) and deterministically
     prefers secondary cricket schools over universities when a player lists both.
     """
@@ -1325,6 +1393,15 @@ def fetch_bulk_schools(cache: SnapshotCache, force: bool = False) -> list[School
       FILTER NOT EXISTS { ?item wdt:P2697 [] . }
     }
     """
+    q_p106_only = """
+    SELECT ?item ?school WHERE {
+      ?item wdt:P31 wd:Q5 ;
+            wdt:P106 wd:Q12299841 ;
+            wdt:P69 ?school .
+      FILTER NOT EXISTS { ?item wdt:P2697 [] . }
+      FILTER NOT EXISTS { ?item wdt:P2698 [] . }
+    }
+    """
     schools_by_item: dict[str, set[str]] = {}
     cid_by_item: dict[str, str] = {}
     all_school_qids: set[str] = set()
@@ -1339,12 +1416,13 @@ def fetch_bulk_schools(cache: SnapshotCache, force: bool = False) -> list[School
             if cid and iq not in cid_by_item:
                 cid_by_item[iq] = cid
 
-    for row in _run_sparql(q_p2698, cache=cache, force=force):
-        iq = _extract_qid((row.get("item") or {}).get("value"))
-        sq = _extract_qid((row.get("school") or {}).get("value"))
-        if iq and sq:
-            schools_by_item.setdefault(iq, set()).add(sq)
-            all_school_qids.add(sq)
+    for q_extra in (q_p2698, q_p106_only):
+        for row in _run_sparql(q_extra, cache=cache, force=force):
+            iq = _extract_qid((row.get("item") or {}).get("value"))
+            sq = _extract_qid((row.get("school") or {}).get("value"))
+            if iq and sq:
+                schools_by_item.setdefault(iq, set()).add(sq)
+                all_school_qids.add(sq)
 
     school_meta: dict[str, tuple[str, str]] = {}
     for batch in _chunk_sorted_qids(all_school_qids, chunk_size=300):
@@ -1393,7 +1471,7 @@ def fetch_bulk_schools(cache: SnapshotCache, force: bool = False) -> list[School
 
 
 # ---------------------------------------------------------------------------
-# Expanded P166 Cricket & Sporting Honors (P2697 UNION P2698, Explicit Allowlist)
+# Expanded P166 Cricket & Sporting Honors (P2697 UNION P2698 UNION P106-only, Explicit Allowlist)
 # ---------------------------------------------------------------------------
 
 def fetch_bulk_honors(
@@ -1403,7 +1481,7 @@ def fetch_bulk_honors(
     qid_to_cricsheet: dict[str, str] | None = None,
 ) -> list[HonorRecord]:
     """
-    Fetch verified cricket/sporting honors from Wikidata P166 across P2697 and P2698 cricketers
+    Fetch verified cricket/sporting honors from Wikidata P166 across P2697, P2698, and P106-only cricketers
     using the explicit WIKIDATA_HONOR_SPECS allowlist (zero civilian/military/other-sport pollution).
     Emits wikidata_qid on every record so pre-2003 non-Cricsheet legends receive honors too.
     """
@@ -1420,6 +1498,12 @@ def fetch_bulk_honors(
               wdt:P2698 ?ca ;
               p:P166 ?stmt .
         FILTER NOT EXISTS {{ ?item wdt:P2697 [] . }}
+      }} UNION {{
+        ?item wdt:P31 wd:Q5 ;
+              wdt:P106 wd:Q12299841 ;
+              p:P166 ?stmt .
+        FILTER NOT EXISTS {{ ?item wdt:P2697 [] . }}
+        FILTER NOT EXISTS {{ ?item wdt:P2698 [] . }}
       }}
       ?stmt ps:P166 ?award .
       OPTIONAL {{ ?stmt pq:P585 ?when . }}
