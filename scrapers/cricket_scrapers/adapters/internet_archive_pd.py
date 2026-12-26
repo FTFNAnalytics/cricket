@@ -59,11 +59,35 @@ PUBLIC_DOMAIN_VOLUMES: tuple[tuple[str, int, str, str], ...] = (
     ("americancricketa01flan", 1892, "United States", "The American Cricket Annual (Vol. 1)"),
     ("AmericanCricketerV3839", 1915, "United States", "The American Cricketer (Vols. 38-39, 1915-16)"),
     ("historyofstateni00walk", 1917, "United States", "History of the Staten Island Cricket & Tennis Club (1872-1917)"),
+    ("bookofamericanpa00peve", 1868, "United States", "The Book of American Pastimes (1868)"),
+    ("youngamericancri00youn", 1869, "United States", "Young America Cricket Club of Germantown (1869)"),
+    ("internationalcri00stge", 1859, "United States", "The International Cricket Match (1859)"),
+    ("englishcrickete00hindgoog", 1860, "Canada", "The English Cricketers' Trip to Canada and US (1860)"),
+    ("cihm_15716", 1893, "Canada", "New Westminster Cricket Club Season 1893"),
+    ("cihm_16390", 1893, "Canada", "Match Card, Cricket Season 1893"),
+    # Wave 6 Global Pre-1929 Public Domain Cricket Corpus (England, Australia, India, South Africa, NZ)
+    ("annalscricketar00readgoog", 1896, "England", "Annals of Cricket (1896)"),
+    ("englishgameofcri00boxc", 1877, "England", "The English Game of Cricket (1877)"),
+    ("cricketwgg00gracuoft", 1891, "England", "W.G. Grace's Cricket (1891)"),
+    ("cu31924031254406", 1897, "England", "The Jubilee Book of Cricket (1897)"),
+    ("page0009", 1882, "England", "Cricket: A Weekly Record of the Game (1882)"),
+    ("hambledonmenbein00nyreiala", 1907, "England", "The Hambledon Men (1907)"),
+    ("memoriesetonand00lubbgoog", 1899, "England", "Memories of Eton and Etonians (1899)"),
+    ("bradfieldvradley00stee", 1912, "England", "Bradfield v. Radley Cricket (1853-1911)"),
+    ("memorialbiograph00maryuoft", 1919, "England", "Memorial Biography of Dr. W.G. Grace (1919)"),
+    ("cricketofabelhir00bens", 1903, "England", "The Cricket of Abel, Hirst, and Shrewsbury (1903)"),
+    ("reminiscencesofo00streiala", 1911, "England", "Reminiscences of an Old 'Un (1911)"),
+    ("cricketanabyaut00pycrgoog", 1865, "England", "Cricketana (1865)"),
+    ("cricketfieldbyj00pycrgoog", 1862, "England", "The Cricket-Field (1862)"),
+    ("cricket00langgoog", 1898, "England", "Cricket (1898)"),
+    ("in.ernet.dli.2015.233369", 1926, "England", "A History of Cricket (1926)"),
+    ("india.history.resource.84793", 1898, "Australia", "With Stoddart's Team in Australia (1898)"),
+    ("elphinstone-college-tours", 1913, "India", "Elphinstone College Tours (1913)"),
     ("dli.ministry.06652", 1903, "India", "Oxford University Authentics Tour of India and Burma (1902-03)"),
     ("dli.ministry.06533", 1905, "India", "Stray Thoughts on Indian Cricket (1905)"),
 )
 
-# Explicit verified allowlist of 19th/early-20th century North American & touring cricket clubs
+# Explicit verified allowlist of 19th/early-20th century global cricket clubs, counties, schools & gyms
 VERIFIED_HISTORICAL_CLUBS: dict[str, tuple[str, str, str]] = {
     # lowercase club token -> (team_slug, canonical_team_name, country)
     "germantown": ("germantown-cricket-club", "Germantown Cricket Club", "United States"),
@@ -110,6 +134,59 @@ VERIFIED_HISTORICAL_CLUBS: dict[str, tuple[str, str, str]] = {
     "quebec": ("quebec-cricket-club", "Quebec Cricket Club", "Canada"),
     "kingston": ("kingston-ontario-cricket-club", "Kingston Cricket Club (Ontario)", "Canada"),
     "london": ("london-ontario-cricket-club", "London Cricket Club (Ontario)", "Canada"),
+    # England historical counties, clubs & schools
+    "yorkshire": ("yorkshire", "Yorkshire", "England"),
+    "lancashire": ("lancashire", "Lancashire", "England"),
+    "surrey": ("surrey", "Surrey", "England"),
+    "middlesex": ("middlesex", "Middlesex", "England"),
+    "kent": ("kent", "Kent", "England"),
+    "sussex": ("sussex", "Sussex", "England"),
+    "hampshire": ("hampshire", "Hampshire", "England"),
+    "nottinghamshire": ("nottinghamshire", "Nottinghamshire", "England"),
+    "gloucestershire": ("gloucestershire", "Gloucestershire", "England"),
+    "somerset": ("somerset", "Somerset", "England"),
+    "essex": ("essex", "Essex", "England"),
+    "derbyshire": ("derbyshire", "Derbyshire", "England"),
+    "warwickshire": ("warwickshire", "Warwickshire", "England"),
+    "leicestershire": ("leicestershire", "Leicestershire", "England"),
+    "northamptonshire": ("northamptonshire", "Northamptonshire", "England"),
+    "worcestershire": ("worcestershire", "Worcestershire", "England"),
+    "m.c.c.": ("marylebone-cricket-club", "Marylebone Cricket Club", "England"),
+    "marylebone": ("marylebone-cricket-club", "Marylebone Cricket Club", "England"),
+    "i zingari": ("i-zingari", "I Zingari", "England"),
+    "free foresters": ("free-foresters", "Free Foresters", "England"),
+    "hambledon": ("hambledon-club", "Hambledon Club", "England"),
+    "bradfield": ("bradfield-college", "Bradfield College", "England"),
+    "radley": ("radley-college", "Radley College", "England"),
+    "eton": ("eton-college", "Eton College", "England"),
+    "harrow": ("harrow-school", "Harrow School", "England"),
+    "rugby": ("rugby-school", "Rugby School", "England"),
+    "winchester": ("winchester-college", "Winchester College", "England"),
+    # Australia historical state & grade clubs
+    "new south wales": ("new-south-wales", "New South Wales", "Australia"),
+    "south australia": ("south-australia", "South Australia", "Australia"),
+    "queensland": ("queensland", "Queensland", "Australia"),
+    "tasmania": ("tasmania", "Tasmania", "Australia"),
+    "melbourne": ("melbourne-cricket-club", "Melbourne Cricket Club", "Australia"),
+    "st. kilda": ("st-kilda-cricket-club", "St Kilda Cricket Club", "Australia"),
+    "carlton": ("carlton-cricket-club", "Carlton Cricket Club", "Australia"),
+    "fitzroy": ("fitzroy-cricket-club", "Fitzroy Cricket Club", "Australia"),
+    "prahran": ("prahran-cricket-club", "Prahran Cricket Club", "Australia"),
+    "sydney": ("sydney-cricket-club", "Sydney Cricket Club", "Australia"),
+    # India historical gymkhanas & clubs
+    "bombay gymkhana": ("bombay-gymkhana", "Bombay Gymkhana", "India"),
+    "parsee gymkhana": ("parsee-gymkhana", "Parsee Gymkhana", "India"),
+    "hindu gymkhana": ("hindu-gymkhana", "Hindu Gymkhana", "India"),
+    "elphinstone": ("elphinstone-college-cricket-club", "Elphinstone College Cricket Club", "India"),
+    "calcutta": ("calcutta-cricket-club", "Calcutta Cricket Club", "India"),
+    # New Zealand & South Africa historical clubs
+    "auckland": ("auckland", "Auckland", "New Zealand"),
+    "canterbury": ("canterbury", "Canterbury", "New Zealand"),
+    "otago": ("otago", "Otago", "New Zealand"),
+    "wellington": ("wellington", "Wellington", "New Zealand"),
+    "western province": ("western-province", "Western Province", "South Africa"),
+    "transvaal": ("transvaal", "Transvaal", "South Africa"),
+    "natal": ("natal", "Natal", "South Africa"),
 }
 
 OCR_STOPWORDS: frozenset[str] = BAD_NAME_WORDS | frozenset(
@@ -357,6 +434,48 @@ OCR_STOPWORDS: frozenset[str] = BAD_NAME_WORDS | frozenset(
         "hindus",
         "europeans",
         "authentics",
+        "yorkshire",
+        "lancashire",
+        "surrey",
+        "middlesex",
+        "kent",
+        "sussex",
+        "hampshire",
+        "nottinghamshire",
+        "gloucestershire",
+        "somerset",
+        "essex",
+        "derbyshire",
+        "warwickshire",
+        "leicestershire",
+        "northamptonshire",
+        "worcestershire",
+        "hambledon",
+        "bradfield",
+        "radley",
+        "eton",
+        "harrow",
+        "rugby",
+        "winchester",
+        "melbourne",
+        "sydney",
+        "carlton",
+        "fitzroy",
+        "prahran",
+        "queensland",
+        "tasmania",
+        "auckland",
+        "canterbury",
+        "otago",
+        "wellington",
+        "transvaal",
+        "natal",
+        "gymkhana",
+        "elphinstone",
+        "lavant",
+        "level",
+        "robin",
+        "long",
     }
 )
 
@@ -426,6 +545,46 @@ COMP_WI_CLUB = (
     4,
     "West Indies",
     "Historical Cricket Archives (West Indies)",
+)
+COMP_ENG_CLUB = (
+    "english-historical-club-cricket",
+    "English Historical Club & County Cricket (1780-1928)",
+    "ENG-HIST",
+    "first_class",
+    "men",
+    4,
+    "England",
+    "Historical Cricket Archives (England)",
+)
+COMP_AUS_CLUB = (
+    "australian-historical-club-cricket",
+    "Australian Historical Club & Tour Cricket (1860-1928)",
+    "AUS-HIST",
+    "first_class",
+    "men",
+    4,
+    "Australia",
+    "Historical Cricket Archives (Australia)",
+)
+COMP_NZ_CLUB = (
+    "new-zealand-historical-club-cricket",
+    "New Zealand Historical Club Cricket (1860-1928)",
+    "NZ-HIST",
+    "first_class",
+    "men",
+    4,
+    "New Zealand",
+    "Historical Cricket Archives (New Zealand)",
+)
+COMP_SA_CLUB = (
+    "south-africa-historical-club-cricket",
+    "South African Historical Club Cricket (1880-1928)",
+    "SA-HIST",
+    "first_class",
+    "men",
+    4,
+    "South Africa",
+    "Historical Cricket Archives (South Africa)",
 )
 
 
@@ -517,12 +676,26 @@ def clean_and_validate_ocr_name(raw: str) -> str | None:
 def _default_team_for_volume(identifier: str, default_country: str) -> tuple[str, str]:
     if identifier == "historyofstateni00walk":
         return ("staten-island-cricket-club", "Staten Island Cricket Club")
+    if identifier == "youngamericancri00youn":
+        return ("germantown-cricket-club", "Germantown Cricket Club")
+    if identifier == "bradfieldvradley00stee":
+        return ("bradfield-college", "Bradfield College")
+    if identifier == "elphinstone-college-tours":
+        return ("elphinstone-college-cricket-club", "Elphinstone College Cricket Club")
     if default_country == "Canada":
         return ("canadian-xi-historical", "Canadian Historical Clubs")
     if default_country == "West Indies":
         return ("west-indies-1886-xi-historical", "West Indies Historical Tour XI")
     if default_country == "India":
         return ("indian-xi-historical", "Indian Historical Cricket Clubs")
+    if default_country == "England":
+        return ("english-xi-historical", "English Historical Cricket Clubs")
+    if default_country == "Australia":
+        return ("australian-xi-historical", "Australian Historical Cricket Clubs")
+    if default_country == "New Zealand":
+        return ("new-zealand-xi-historical", "New Zealand Historical Cricket Clubs")
+    if default_country == "South Africa":
+        return ("south-africa-xi-historical", "South African Historical Cricket Clubs")
     return ("north-american-xi-historical", "North American Historical Clubs")
 
 
@@ -728,17 +901,18 @@ def run(
         if not item.club_verified and item.occurrences < 2:
             continue
 
-        # Homonym safety 1: exact normalized name within 60 years (or unknown era)
+        # Homonym safety 1: exact normalized name within era window (130y for English historical compilations, 60y otherwise)
+        era_window = 130 if item.country == "England" else 60
         existing_yrs = known_norms.get(norm)
         if existing_yrs is not None:
-            if any(ey is None or abs(ey - item.season_year) < 60 for ey in existing_yrs):
+            if any(ey is None or abs(ey - item.season_year) < era_window for ey in existing_yrs):
                 continue
 
-        # Homonym safety 2: (first_initial, surname) collision with dated historical DB player within 60 years
+        # Homonym safety 2: (first_initial, surname) collision with dated historical DB player within era window
         ikey = _initial_surname_key(norm)
         if ikey is not None:
             dated_yrs = known_init_sur_years.get(ikey)
-            if dated_yrs and any(abs(ey - item.season_year) < 60 for ey in dated_yrs):
+            if dated_yrs and any(abs(ey - item.season_year) < era_window for ey in dated_yrs):
                 continue
 
         if item.country == "Canada":
@@ -747,6 +921,14 @@ def run(
             comp_def = COMP_IN_CLUB
         elif item.country == "West Indies":
             comp_def = COMP_WI_CLUB
+        elif item.country == "England":
+            comp_def = COMP_ENG_CLUB
+        elif item.country == "Australia":
+            comp_def = COMP_AUS_CLUB
+        elif item.country == "New Zealand":
+            comp_def = COMP_NZ_CLUB
+        elif item.country == "South Africa":
+            comp_def = COMP_SA_CLUB
         else:
             comp_def = COMP_US_CLUB
         c_slug, c_name, c_short, c_fmt, c_gen, c_tier, c_country, c_body = comp_def

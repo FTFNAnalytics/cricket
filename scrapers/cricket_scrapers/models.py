@@ -37,7 +37,9 @@ EXTERNAL_SOURCE_MAP: dict[str, str] = {
     "nvplay": "nvplay_key",
     "nvplay_key": "nvplay_key",
     "wikipedia_lists": "wikipedia_lists",
+    "wikipedia_multilingual": "wikipedia_multilingual",
     "internet_archive_pd": "internet_archive_pd",
+    "wikisource_pd": "wikisource_pd",
 }
 
 

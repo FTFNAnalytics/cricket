@@ -2930,6 +2930,264 @@ class PostgresLoader:
                     out.setdefault(str(norm), []).append(int(yr) if yr is not None else None)
         return out
 
+    def fetch_prose_targets(self) -> list[dict[str, Any]]:
+        """Fetch non-indexable or Unknown-nationality Wikidata QIDs for Wave 4 lead-prose & category enrichment."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                  pei.external_id AS qid,
+                  p.full_name,
+                  p.gender,
+                  p.nationality,
+                  CASE WHEN p.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM p.birth_date)::int ELSE NULL END AS birth_year
+                FROM mv_player_career_summary pcs
+                JOIN persons p ON p.id = pcs.person_id
+                JOIN person_external_ids pei ON pei.person_id = p.id AND pei.source_id = 'wikidata'
+                WHERE NOT pcs.is_indexable
+                   OR p.nationality IS NULL
+                   OR p.nationality = 'Unknown'
+                   OR p.origin_club_id IS NULL
+                   OR p.origin_school_id IS NULL
+                ORDER BY (NOT pcs.is_indexable) DESC, (p.nationality = 'Unknown') DESC, pei.external_id ASC
+                """
+            )
+            return [
+                {
+                    "qid": str(r[0]).upper(),
+                    "full_name": str(r[1]),
+                    "gender": str(r[2]),
+                    "nationality": r[3],
+                    "birth_year": int(r[4]) if r[4] is not None else None,
+                }
+                for r in cur.fetchall()
+            ]
+
+    def fetch_school_name_map(self) -> dict[str, str]:
+        """Return casefolded school/university name -> existing team slug (zero speculative school creation)."""
+        out: dict[str, str] = {}
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT name, slug
+                FROM teams
+                WHERE team_type IN ('school', 'university')
+                ORDER BY (team_type = 'school') DESC, name ASC
+                """
+            )
+            for name, slug in cur.fetchall():
+                key = str(name).strip().casefold()
+                if key and key not in out:
+                    out[key] = str(slug)
+        return out
+
+    def apply_prose_bio_updates(self, updates: Iterable[Any]) -> dict[str, int]:
+        """Non-destructively fill missing nationality/style/role/origin_school/origin_club from Wave 4 Wikipedia prose/categories."""
+        items = list(updates)
+        if not items:
+            return {"bio_rows": 0, "nat_filled": 0, "schools_linked": 0, "clubs_linked": 0}
+        stats = {"bio_rows": 0, "nat_filled": 0, "schools_linked": 0, "clubs_linked": 0}
+        with self._connect() as conn, conn.cursor() as cur:
+            for u in items:
+                qid = str(u.qid).upper()
+                cur.execute(
+                    """
+                    SELECT p.id, p.nationality, p.batting_hand, p.bowling_style, p.role,
+                           p.origin_school_id, p.origin_club_id
+                    FROM person_external_ids pei
+                    JOIN persons p ON p.id = pei.person_id
+                    WHERE pei.source_id = 'wikidata' AND pei.external_id = %s
+                    """,
+                    (qid,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    continue
+                pid, cur_nat, cur_bh, cur_bs, cur_role, cur_sch, cur_club = row
+                sets: list[str] = []
+                params: list[Any] = []
+                if u.nationality and (not cur_nat or cur_nat == "Unknown"):
+                    sets.append("nationality = %s")
+                    params.append(u.nationality)
+                    stats["nat_filled"] += 1
+                if u.batting_hand and not cur_bh:
+                    sets.append("batting_hand = %s")
+                    params.append(u.batting_hand)
+                if u.bowling_style and not cur_bs:
+                    sets.append("bowling_style = %s")
+                    params.append(u.bowling_style)
+                if u.role and cur_role == "all_rounder" and u.role in ("batter", "bowler", "wicketkeeper"):
+                    sets.append("role = %s")
+                    params.append(u.role)
+                if u.origin_school_slug and cur_sch is None:
+                    cur.execute(
+                        "SELECT id FROM teams WHERE slug = %s AND team_type IN ('school', 'university')",
+                        (u.origin_school_slug,),
+                    )
+                    sr = cur.fetchone()
+                    if sr:
+                        sets.append("origin_school_id = %s")
+                        params.append(sr[0])
+                        stats["schools_linked"] += 1
+                if u.origin_club_slug and cur_club is None:
+                    cur.execute(
+                        "SELECT id FROM teams WHERE slug = %s AND team_type IN ('grade_club', 'county', 'academy', 'domestic_state')",
+                        (u.origin_club_slug,),
+                    )
+                    cr = cur.fetchone()
+                    if cr:
+                        sets.append("origin_club_id = %s")
+                        params.append(cr[0])
+                        stats["clubs_linked"] += 1
+                if sets:
+                    sets.append("updated_at = NOW()")
+                    params.append(pid)
+                    cur.execute(f"UPDATE persons SET {', '.join(sets)} WHERE id = %s", params)
+                    stats["bio_rows"] += 1
+            conn.commit()
+        return stats
+
+    def fetch_bio_gap_qids(self) -> set[str]:
+        """Return Wikidata QIDs missing nationality, DOB, batting_hand, or bowling_style for Wave 5 multilingual enrichment."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT pei.external_id
+                FROM persons p
+                JOIN person_external_ids pei ON pei.person_id = p.id AND pei.source_id = 'wikidata'
+                WHERE p.nationality IS NULL
+                   OR p.nationality = 'Unknown'
+                   OR p.birth_date IS NULL
+                   OR p.batting_hand IS NULL
+                   OR p.bowling_style IS NULL
+                """
+            )
+            return {str(r[0]).upper() for r in cur.fetchall()}
+
+    def upsert_unicode_aliases_by_qid(self, aliases: Iterable[Any]) -> int:
+        """Batch-upsert native-script (Urdu/Hindi/Marathi/Tamil/Bengali/Telugu) Wikipedia aliases by Wikidata QID."""
+        items = list(aliases)
+        if not items:
+            return 0
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TEMP TABLE _stg_unicode_aliases (
+                  wikidata_qid TEXT NOT NULL,
+                  alias_name TEXT NOT NULL,
+                  normalized_alias TEXT NOT NULL,
+                  source_id TEXT NOT NULL
+                ) ON COMMIT DROP
+                """
+            )
+            with cur.copy(
+                "COPY _stg_unicode_aliases (wikidata_qid, alias_name, normalized_alias, source_id) FROM STDIN"
+            ) as copy:
+                for a in items:
+                    copy.write_row((str(a.wikidata_qid).upper(), a.alias_name, a.normalized_alias, a.source_id))
+            cur.execute(
+                """
+                INSERT INTO person_aliases (person_id, alias_name, normalized_alias, source_id)
+                SELECT DISTINCT ON (pei.person_id, s.normalized_alias)
+                  pei.person_id, s.alias_name, s.normalized_alias, s.source_id
+                FROM _stg_unicode_aliases s
+                JOIN person_external_ids pei
+                  ON pei.source_id = 'wikidata' AND pei.external_id = s.wikidata_qid
+                WHERE s.normalized_alias <> '' AND s.alias_name <> ''
+                ORDER BY pei.person_id, s.normalized_alias
+                ON CONFLICT (person_id, normalized_alias) DO NOTHING
+                """
+            )
+            inserted = cur.rowcount or 0
+            conn.commit()
+        return inserted
+
+    def apply_multilingual_bio_updates(self, updates: Iterable[Any]) -> dict[str, int]:
+        """Non-destructively apply localized Wikipedia infobox bio hints (nationality, DOB, styles, role)."""
+        items = list(updates)
+        if not items:
+            return {"persons_updated": 0, "nat_filled": 0, "dob_filled": 0}
+        stats = {"persons_updated": 0, "nat_filled": 0, "dob_filled": 0}
+        with self._connect() as conn, conn.cursor() as cur:
+            for u in items:
+                qid = str(u.qid).upper()
+                cur.execute(
+                    """
+                    SELECT p.id, p.nationality, p.birth_date, p.batting_hand, p.bowling_style, p.role
+                    FROM person_external_ids pei
+                    JOIN persons p ON p.id = pei.person_id
+                    WHERE pei.source_id = 'wikidata' AND pei.external_id = %s
+                    """,
+                    (qid,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    continue
+                pid, cur_nat, cur_dob, cur_bh, cur_bs, cur_role = row
+                sets: list[str] = []
+                params: list[Any] = []
+                if u.nationality and (not cur_nat or cur_nat == "Unknown"):
+                    sets.append("nationality = %s")
+                    params.append(u.nationality)
+                    stats["nat_filled"] += 1
+                if u.birth_date is not None and cur_dob is None:
+                    sets.append("birth_date = %s")
+                    params.append(u.birth_date)
+                    stats["dob_filled"] += 1
+                if u.batting_hand and not cur_bh:
+                    sets.append("batting_hand = %s")
+                    params.append(u.batting_hand)
+                if u.bowling_style and not cur_bs:
+                    sets.append("bowling_style = %s")
+                    params.append(u.bowling_style)
+                if u.role and cur_role == "all_rounder" and u.role in ("batter", "bowler", "wicketkeeper"):
+                    sets.append("role = %s")
+                    params.append(u.role)
+                if sets:
+                    sets.append("updated_at = NOW()")
+                    params.append(pid)
+                    cur.execute(f"UPDATE persons SET {', '.join(sets)} WHERE id = %s", params)
+                    stats["persons_updated"] += 1
+            conn.commit()
+        return stats
+
+    def audit_and_annotate_erq(self) -> dict[str, int]:
+        """
+        Deterministically classify pending entity_resolution_queue holds WITHOUT silent homonym merges.
+        Cross-gender conflicts are marked rejected; true homonym & multi-QID collisions stay safely held.
+        """
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT status, count(*) FROM entity_resolution_queue GROUP BY 1
+                """
+            )
+            before = {str(s): int(c) for s, c in cur.fetchall()}
+            cur.execute(
+                """
+                UPDATE entity_resolution_queue
+                SET status = 'rejected',
+                    notes = notes || ' [wave5_audit: cross_gender_mismatch_rejected]'
+                WHERE status = 'pending'
+                  AND notes LIKE 'cross_gender_conflict%'
+                  AND notes NOT LIKE '%wave5_audit%'
+                """
+            )
+            rejected_cross_gender = cur.rowcount or 0
+            cur.execute(
+                """
+                SELECT count(*) FROM entity_resolution_queue
+                WHERE status = 'pending'
+                """
+            )
+            still_pending = int(cur.fetchone()[0])
+            conn.commit()
+        return {
+            "before_pending": before.get("pending", 0),
+            "rejected_cross_gender": rejected_cross_gender,
+            "still_safely_held_pending": still_pending,
+        }
+
     def refresh_materialized_views(self) -> None:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT refresh_cricket_materialized_views();")

@@ -21,7 +21,9 @@ CASCADE_PRIORITY: tuple[str, ...] = (
     "cricinfo_key",
     "cricketarchive_key",
     "wikipedia_lists",
+    "wikipedia_multilingual",
     "internet_archive_pd",
+    "wikisource_pd",
 )
 UNIQUE_PER_PERSON_SOURCES: frozenset[str] = frozenset({"cricsheet", "wikidata"})
 

@@ -413,7 +413,7 @@ def main() -> int:
               AND NOT EXISTS (
                 SELECT 1 FROM person_external_ids e
                 WHERE e.person_id = p.id
-                  AND e.source_id IN ('cricinfo_key', 'wikipedia_lists', 'internet_archive_pd')
+                  AND e.source_id IN ('cricinfo_key', 'wikipedia_lists', 'internet_archive_pd', 'wikisource_pd')
               )
             """
         )
@@ -931,7 +931,7 @@ def main() -> int:
             "Sheffield Shield Champion (2021/22)",
             "Bob Willis Trophy Champion (2020)",
             "Super Smash (Men’s) Champion (2023/24)",
-            "ILT20 Champion (2026/27)",
+            # ILT20 2026/27 completed on 2026-12-20 (Cricsheet 1557476.json Final: Abu Dhabi Knight Riders won by 10 wickets).
             "Sheffield Shield Champion (2026/27)",
         )
         for bad_title in forbidden_titles:
@@ -1897,14 +1897,14 @@ def main() -> int:
               ) AS exp_bad
             FROM player_seasons ps
             JOIN competition_seasons cs ON cs.id = ps.competition_season_id
-            WHERE ps.source_id IN ('wikipedia_lists', 'internet_archive_pd')
+            WHERE ps.source_id IN ('wikipedia_lists', 'internet_archive_pd', 'wikisource_pd')
             """
         )
         exp_ps_total, exp_ps_bad = cur.fetchone()
         print(f"  Expansion Roster-Only Guard    : stints={exp_ps_total:,} violations={exp_ps_bad}")
         if exp_ps_bad != 0:
             failures.append(
-                f"Found {exp_ps_bad} wikipedia_lists/internet_archive_pd stints violating roster_only (matches=0, NULL stats)"
+                f"Found {exp_ps_bad} wikipedia_lists/internet_archive_pd/wikisource_pd stints violating roster_only (matches=0, NULL stats)"
             )
 
         # 9.25 M4 Zero Nationality & Gender Regressions

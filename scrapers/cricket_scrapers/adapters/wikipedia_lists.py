@@ -73,6 +73,20 @@ SQUAD_SEARCH_QUERIES: tuple[str, ...] = (
     'intitle:"T20" squads cricket',
     'intitle:"Super League squads"',
     'intitle:"Big Bash League" squads',
+    'intitle:"Pakistan Super League" squads',
+    'intitle:"Caribbean Premier League" squads',
+    'intitle:"Bangladesh Premier League" squads',
+    'intitle:"Lanka Premier League" squads',
+    'intitle:"SA20" squads',
+    'intitle:"ILT20" squads',
+    'intitle:"Major League Cricket" squads',
+    'intitle:"Nepal Premier League" squads',
+    'intitle:"Women\'s Premier League" squads',
+    'intitle:"The Hundred" squads',
+    'intitle:"Syed Mushtaq Ali Trophy" squads',
+    'intitle:"players draft" cricket',
+    'intitle:"List of" "Cricket Club" players',
+    'intitle:"List of" "Cricket Board" "List A players"',
 )
 
 EXCLUDED_LIST_TITLE_TOKENS: tuple[str, ...] = (
@@ -521,6 +535,18 @@ WOMENS_T20I_CAPS_ARCHIVE_COMP_META = (
     2,
     "Global",
     "ICC",
+)
+
+# Permanent guard against mislinked cross-nation Wikipedia T20I cap-list homonyms
+# (Wikipedia editors occasionally link a famous/different nation's homonym article).
+KNOWN_MISLINKED_T20I_CAP_LINKS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("Q21621685", "Nepal"),                 # Rashid Khan (AFG) != Nepal's Rashid Khan (Q79423699)
+        ("Q2508461", "Afghanistan"),            # Zaheer Khan (IND) != Afghanistan's Zahir Khan (Q22278587)
+        ("Q3348188", "United Arab Emirates"),   # Junaid Siddique (BAN) != UAE's Junaid Siddique (Q70912138)
+        ("Q3535071", "United Arab Emirates"),   # Mohammad Shahzad (AFG) != UAE's Mohammad Shahzad (Q19538991)
+        ("Q27050125", "Bangladesh"),            # Rakibul Hasan (ITA) != Bangladesh's Rakibul Hasan (Q62274543)
+    }
 )
 
 
@@ -1184,8 +1210,13 @@ def run(
         txt = all_wikitext.get(title)
         if not txt:
             continue
-        parsed_rows.extend(parse_list_wikitext(title, txt, None, is_track_a=False))
-        res.track_b_squads_parsed += 1
+        spec = classify_list_page_team(title) if title.lower().startswith("list of ") else None
+        if spec is not None:
+            parsed_rows.extend(parse_list_wikitext(title, txt, spec, is_track_a=True))
+            res.track_a_lists_parsed += 1
+        else:
+            parsed_rows.extend(parse_list_wikitext(title, txt, None, is_track_a=False))
+            res.track_b_squads_parsed += 1
 
     # Batch-resolve all unique blue-link targets via MediaWiki pageprops
     unique_targets = sorted({r.wiki_target for r in parsed_rows if r.wiki_target})
@@ -1309,6 +1340,11 @@ def run(
         if row.wiki_target and row.wiki_target in resolved_links:
             qid, _ = resolved_links[row.wiki_target]
             if qid not in known_qids and qid not in verified_new_qids:
+                continue
+            if (
+                spec.competition_slug in (T20I_CAPS_ARCHIVE_COMP_META[0], WOMENS_T20I_CAPS_ARCHIVE_COMP_META[0])
+                and (qid, spec.team_name) in KNOWN_MISLINKED_T20I_CAP_LINKS
+            ):
                 continue
             p_gender = qid_gender_map.get(qid)
             if p_gender and p_gender != spec.gender:

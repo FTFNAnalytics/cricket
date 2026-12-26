@@ -20,6 +20,9 @@ from .adapters import (
     wikipedia_caps,
     wikipedia_infobox,
     wikipedia_lists,
+    wikipedia_multilingual,
+    wikipedia_prose_teams,
+    wikisource_pd,
 )
 from .cache import SnapshotCache
 from .loader import PostgresLoader
@@ -28,7 +31,7 @@ from .loader import PostgresLoader
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cricket-scrapers",
-        description="The Long Road: Cricket — Open Cricsheet, Wikimedia U19, Associates, Wikidata CC0, Wikipedia Lists & Public Domain OCR CLI",
+        description="The Long Road: Cricket — Open Cricsheet, Wikimedia U19, Associates, Wikidata CC0, Wikipedia Lists/Prose/Multilingual & Public Domain OCR CLI",
     )
     parser.add_argument(
         "wave",
@@ -44,7 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
             "wikipedia-infobox",
             "wikipedia-caps",
             "wikipedia-lists",
+            "wikipedia-prose",
+            "wikipedia-multilingual",
+            "erq-audit",
             "public-domain-ocr",
+            "wikisource-pd",
             "u19",
             "associates",
             "enrich",
@@ -60,6 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--u19-years", nargs="*", type=int, help="Filter U19 World Cup years")
     parser.add_argument("--wikidata-limit", type=int, default=400, help="Max players per targeted Wikidata P2697 sweep (<=0 for unlimited)")
     parser.add_argument("--infobox-limit", type=int, default=0, help="Max enwiki sitelinks to harvest in wikipedia-infobox (<=0 for unlimited)")
+    parser.add_argument("--prose-limit", type=int, default=0, help="Max target QIDs to harvest in wikipedia-prose (<=0 for unlimited)")
+    parser.add_argument("--bio-enrich-limit", type=int, default=2500, help="Max gap QIDs for localized infobox fetch in wikipedia-multilingual")
     parser.add_argument("--caps-nations", nargs="*", help="Filter canonical nations for wikipedia-caps")
     parser.add_argument("--caps-limit", type=int, default=0, help="Max discovered cap list pages to parse in wikipedia-caps (<=0 for unlimited)")
     parser.add_argument("--lists-limit", type=int, default=0, help="Max team list pages to parse in wikipedia-lists (<=0 for unlimited)")
@@ -398,6 +407,78 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"[public_domain_ocr] volumes={pd_res.volumes_processed} failed={pd_res.volumes_failed} "
             f"unique_ocr={pd_res.unique_ocr_players} emitted={pd_res.new_players_emitted} "
+            f"persons_upserted={p_sum.persons_upserted if p_sum else 0} "
+            f"stints_upserted={ps_sum.player_seasons_upserted if ps_sum else 0}",
+            flush=True,
+        )
+        loader.refresh_materialized_views()
+
+    if args.wave == "wikipedia-prose":
+        sitelinks = wikidata_bulk.load_enwiki_sitelinks(cache.root)
+        raw_targets = loader.fetch_prose_targets()
+        targets = [
+            {**t, "title": sitelinks[t["qid"]]}
+            for t in raw_targets
+            if t["qid"] in sitelinks
+        ]
+        schools_map = loader.fetch_school_name_map()
+        pr_res = wikipedia_prose_teams.run(
+            cache=cache,
+            targets=targets,
+            known_school_slug_by_name=schools_map,
+            limit=args.prose_limit,
+            force=args.force,
+        )
+        bio_stats = loader.apply_prose_bio_updates(pr_res.bio_updates) if pr_res.bio_updates else {}
+        if pr_res.competition_seasons:
+            loader.upsert_competition_seasons(pr_res.competition_seasons)
+        ps_sum = loader.upsert_player_seasons(pr_res.player_seasons) if pr_res.player_seasons else None
+        post_stats = loader.enrich_persons_from_stints(skip_roles=True)
+        print(
+            f"[wikipedia_prose] targets={pr_res.targets_requested} fetched={pr_res.pages_fetched} "
+            f"redir_lists_skip={pr_res.redirects_to_lists_skipped} failed={pr_res.failed_batches} "
+            f"stints_emitted={pr_res.stints_emitted} stints_upserted={ps_sum.player_seasons_upserted if ps_sum else 0} "
+            f"bio={bio_stats} post_enrich={post_stats}",
+            flush=True,
+        )
+        loader.refresh_materialized_views()
+
+    if args.wave == "wikipedia-multilingual":
+        existing_qids = loader.fetch_all_wikidata_qids()
+        gap_qids = loader.fetch_bio_gap_qids()
+        ml_res = wikipedia_multilingual.run(
+            cache=cache,
+            existing_qids=existing_qids,
+            bio_gap_qids=gap_qids,
+            bio_enrich_limit=args.bio_enrich_limit,
+            force=args.force,
+        )
+        p_sum = loader.upsert_people(ml_res.new_people) if ml_res.new_people else None
+        alias_ins = loader.upsert_unicode_aliases_by_qid(ml_res.aliases) if ml_res.aliases else 0
+        bio_stats = loader.apply_multilingual_bio_updates(ml_res.bio_updates) if ml_res.bio_updates else {}
+        print(
+            f"[wikipedia_multilingual] sitelinks={ml_res.sitelinks_by_lang} "
+            f"new_qids={ml_res.new_qids_discovered} verified_new={ml_res.new_qids_verified} "
+            f"persons_upserted={p_sum.persons_upserted if p_sum else 0} "
+            f"aliases_emitted={ml_res.aliases_emitted} aliases_inserted={alias_ins} "
+            f"bio_pages={ml_res.bio_pages_fetched} bio={bio_stats}",
+            flush=True,
+        )
+        loader.refresh_materialized_views()
+
+    if args.wave == "erq-audit":
+        erq_stats = loader.audit_and_annotate_erq()
+        print(f"[erq_audit] {erq_stats}", flush=True)
+
+    if args.wave == "wikisource-pd":
+        existing_norms = loader.fetch_existing_norm_names_with_years()
+        ws_res = wikisource_pd.run(cache=cache, existing_norm_names=existing_norms, force=args.force)
+        p_sum = loader.upsert_people(ws_res.people) if ws_res.people else None
+        if ws_res.competition_seasons:
+            loader.upsert_competition_seasons(ws_res.competition_seasons)
+        ps_sum = loader.upsert_player_seasons(ws_res.player_seasons) if ws_res.player_seasons else None
+        print(
+            f"[wikisource_pd] scanned={ws_res.pages_scanned} emitted={ws_res.new_players_emitted} "
             f"persons_upserted={p_sum.persons_upserted if p_sum else 0} "
             f"stints_upserted={ps_sum.player_seasons_upserted if ps_sum else 0}",
             flush=True,
