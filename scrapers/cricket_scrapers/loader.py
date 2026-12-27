@@ -47,6 +47,27 @@ def build_team_code_map_sql() -> str:
     return f"CASE t.name\n              {joined}\n              ELSE NULL\n            END"
 
 
+# Matches deterministic expansion slugs (-<hex8>, -q<num>, -ci<num>, -ca<num>) OR exclusive
+# bare-slug expansion rows (wikipedia_lists / internet_archive_pd / wikisource_pd) lacking any
+# cricsheet/wikidata anchor. Guaranteed FALSE for all 41 curated pilot-seed cricsheet rows and
+# unverified-stub-cricketer (0 external IDs), without altering any existing live URL/slug.
+NON_CURATED_PERSON_SQL = """(
+  p.slug ~ '-(?:[0-9a-f]{8}|q[1-9][0-9]*|ci[0-9]+|ca[0-9]+)$'
+  OR (
+    EXISTS (
+      SELECT 1 FROM person_external_ids pei_exp
+      WHERE pei_exp.person_id = p.id
+        AND pei_exp.source_id IN ('wikipedia_lists', 'internet_archive_pd', 'wikisource_pd')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM person_external_ids pei_cur
+      WHERE pei_cur.person_id = p.id
+        AND pei_cur.source_id IN ('cricsheet', 'wikidata')
+    )
+  )
+)"""
+
+
 @dataclass(slots=True)
 class LoadSummary:
     persons_upserted: int = 0
@@ -130,7 +151,19 @@ class PostgresLoader:
             elif s == "wikidata":
                 cand.wikidata_qid = v.upper()
 
-        return ResolverIndex(by_pid.values())
+        cur.execute(
+            """
+            SELECT external_id
+            FROM entity_resolution_queue
+            WHERE source_id = 'wikidata'
+              AND status = 'pending'
+              AND notes LIKE 'multi_qid_external_id_collision:%'
+              AND external_id IS NOT NULL
+            """
+        )
+        blocked_qids = {str(r[0]).strip().upper() for r in cur.fetchall() if r and r[0]}
+
+        return ResolverIndex(by_pid.values(), blocked_collision_qids=blocked_qids)
 
     def _insert_erq_items(self, cur: Any, items: list[ResolutionQueueItem]) -> int:
         if not items:
@@ -286,7 +319,7 @@ class PostgresLoader:
                                 ext_rows.append((pid, db_src, ext_val, rec.source_url))
 
                 cur.execute(
-                    """
+                    f"""
                     UPDATE persons p
                     SET
                       full_name = CASE WHEN s.expand_name THEN s.full_name ELSE p.full_name END,
@@ -294,17 +327,17 @@ class PostgresLoader:
                       gender = CASE
                         WHEN s.gender_verified
                           AND NOT s.has_active_matches
-                          AND (p.slug ~ '-[0-9a-f]{8}$' OR p.slug ~ '-q[0-9]+$')
+                          AND {NON_CURATED_PERSON_SQL}
                         THEN s.gender
                         ELSE p.gender
                       END,
                       birth_date = CASE
-                        WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$'
+                        WHEN NOT {NON_CURATED_PERSON_SQL}
                         THEN COALESCE(p.birth_date, s.birth_date)
                         ELSE COALESCE(s.birth_date, p.birth_date)
                       END,
                       birth_city = CASE
-                        WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$'
+                        WHEN NOT {NON_CURATED_PERSON_SQL}
                         THEN COALESCE(p.birth_city, s.birth_city)
                         ELSE COALESCE(s.birth_city, p.birth_city)
                       END,
@@ -363,12 +396,12 @@ class PostgresLoader:
                         ELSE p.national_team_codes
                       END,
                       batting_hand = CASE
-                        WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$'
+                        WHEN NOT {NON_CURATED_PERSON_SQL}
                         THEN COALESCE(p.batting_hand, s.batting_hand)
                         ELSE COALESCE(s.batting_hand, p.batting_hand)
                       END,
                       bowling_style = CASE
-                        WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$'
+                        WHEN NOT {NON_CURATED_PERSON_SQL}
                         THEN COALESCE(p.bowling_style, s.bowling_style)
                         ELSE COALESCE(s.bowling_style, p.bowling_style)
                       END,
@@ -1066,7 +1099,7 @@ class PostgresLoader:
             # 1. Symmetric match-weighted majority-gender derivation
             # Never reverts Wikidata P21='women' back to 'men' due to 0-match roster_only stints!
             cur.execute(
-                """
+                f"""
                 WITH gender_tallies AS (
                   SELECT
                     ps.person_id,
@@ -1086,7 +1119,7 @@ class PostgresLoader:
                   SELECT
                     p.id AS person_id,
                     CASE
-                      WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$' THEN
+                      WHEN NOT {NON_CURATED_PERSON_SQL} THEN
                         CASE
                           WHEN gt.women_matches > 0 AND gt.men_matches = 0 THEN 'women'
                           ELSE p.gender
@@ -1372,6 +1405,21 @@ class PostgresLoader:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT external_id FROM person_external_ids WHERE source_id = 'wikidata'")
             return {str(r[0]) for r in cur.fetchall()}
+
+    def fetch_blocked_collision_qids(self) -> set[str]:
+        """Return Wikidata QIDs currently quarantined as pending multi_qid_external_id_collision in ERQ."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT external_id
+                FROM entity_resolution_queue
+                WHERE source_id = 'wikidata'
+                  AND status = 'pending'
+                  AND notes LIKE 'multi_qid_external_id_collision:%'
+                  AND external_id IS NOT NULL
+                """
+            )
+            return {str(r[0]).upper() for r in cur.fetchall() if r[0]}
 
     def fetch_cricinfo_to_cricsheet_map(self) -> dict[str, str]:
         with self._connect() as conn, conn.cursor() as cur:
@@ -1847,7 +1895,7 @@ class PostgresLoader:
               FROM persons p
               LEFT JOIN ps_agg ps ON ps.person_id = p.id
               LEFT JOIN pct_agg pc ON pc.person_id = p.id
-              WHERE (p.slug ~ '-[0-9a-f]{{8}}$' OR p.slug ~ '-q[0-9]+$')
+              WHERE {NON_CURATED_PERSON_SQL}
                 {exclude_clause}
                 {skip_wiki_clause}
             ),
@@ -1905,7 +1953,7 @@ class PostgresLoader:
                     THEN 'batter'
                   WHEN c.bb > 0
                     THEN 'bowler'
-                  ELSE 'all_rounder'
+                  ELSE 'unknown'
                 END AS target_role
               FROM combined c
               WHERE c.m > 0 AND (c.r > 0 OR c.w > 0 OR c.st > 0 OR c.bb > 0 OR c.bf > 0 OR c.ib > 0)
@@ -1997,6 +2045,20 @@ class PostgresLoader:
                 """
             )
             return {str(r[0]).strip().upper(): str(r[1]) for r in cur.fetchall()}
+
+    def fetch_qid_to_birth_year_map(self) -> dict[str, int]:
+        """Return `{wikidata_qid: birth_year}` for Wikidata-linked `persons` with known `birth_date`."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT pei.external_id, EXTRACT(YEAR FROM p.birth_date)::int
+                FROM person_external_ids pei
+                JOIN persons p ON p.id = pei.person_id
+                WHERE pei.source_id = 'wikidata'
+                  AND p.birth_date IS NOT NULL
+                """
+            )
+            return {str(r[0]).strip().upper(): int(r[1]) for r in cur.fetchall() if r[1] is not None}
 
     def apply_infobox_enrichment(
         self,
@@ -2129,24 +2191,24 @@ class PostgresLoader:
             prior_aliases_inserted = cur.rowcount
 
             cur.execute(
-                """
+                f"""
                 WITH target_vals AS (
                   SELECT
                     p.id AS person_id,
                     CASE WHEN s.expand_name AND s.full_name IS NOT NULL THEN s.full_name ELSE p.full_name END AS new_full_name,
                     CASE WHEN s.expand_name AND s.normalized_name IS NOT NULL THEN s.normalized_name ELSE p.normalized_name END AS new_norm_name,
                     CASE
-                      WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$'
+                      WHEN NOT {NON_CURATED_PERSON_SQL}
                       THEN COALESCE(p.batting_hand, s.batting_hand)
                       ELSE COALESCE(s.batting_hand, p.batting_hand)
                     END AS new_batting_hand,
                     CASE
-                      WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$'
+                      WHEN NOT {NON_CURATED_PERSON_SQL}
                       THEN COALESCE(p.bowling_style, s.bowling_style)
                       ELSE COALESCE(s.bowling_style, p.bowling_style)
                     END AS new_bowling_style,
                     CASE
-                      WHEN p.slug !~ '-[0-9a-f]{8}$' AND p.slug !~ '-q[0-9]+$'
+                      WHEN NOT {NON_CURATED_PERSON_SQL}
                       THEN p.role
                       ELSE COALESCE(s.role, p.role)
                     END AS new_role,
@@ -2157,7 +2219,7 @@ class PostgresLoader:
                       WHEN s.gender = 'women'
                         AND p.gender = 'men'
                         AND NOT s.has_active_matches
-                        AND (p.slug ~ '-[0-9a-f]{8}$' OR p.slug ~ '-q[0-9]+$')
+                        AND {NON_CURATED_PERSON_SQL}
                       THEN 'women'
                       ELSE p.gender
                     END AS new_gender,
@@ -2885,7 +2947,7 @@ class PostgresLoader:
                   SELECT
                     person_id,
                     MIN(season_start_year) FILTER (
-                      WHERE season_start_year > 1800 AND source_id <> 'wikidata'
+                      WHERE season_start_year >= 1700 AND season_start_year <> 1800 AND source_id <> 'wikidata'
                     ) AS first_yr
                   FROM player_seasons
                   GROUP BY person_id
@@ -2909,7 +2971,7 @@ class PostgresLoader:
                   SELECT
                     person_id,
                     MIN(season_start_year) FILTER (
-                      WHERE season_start_year > 1800 AND source_id <> 'wikidata'
+                      WHERE season_start_year >= 1700 AND season_start_year <> 1800 AND source_id <> 'wikidata'
                     ) AS first_yr
                   FROM player_seasons
                   GROUP BY person_id
@@ -3016,7 +3078,10 @@ class PostgresLoader:
                 if u.bowling_style and not cur_bs:
                     sets.append("bowling_style = %s")
                     params.append(u.bowling_style)
-                if u.role and cur_role == "all_rounder" and u.role in ("batter", "bowler", "wicketkeeper"):
+                if u.role and (
+                    cur_role == "unknown"
+                    or (cur_role == "all_rounder" and u.role in ("batter", "bowler", "wicketkeeper"))
+                ):
                     sets.append("role = %s")
                     params.append(u.role)
                 if u.origin_school_slug and cur_sch is None:
@@ -3140,7 +3205,10 @@ class PostgresLoader:
                 if u.bowling_style and not cur_bs:
                     sets.append("bowling_style = %s")
                     params.append(u.bowling_style)
-                if u.role and cur_role == "all_rounder" and u.role in ("batter", "bowler", "wicketkeeper"):
+                if u.role and (
+                    cur_role == "unknown"
+                    or (cur_role == "all_rounder" and u.role in ("batter", "bowler", "wicketkeeper"))
+                ):
                     sets.append("role = %s")
                     params.append(u.role)
                 if sets:
@@ -3187,6 +3255,88 @@ class PostgresLoader:
             "rejected_cross_gender": rejected_cross_gender,
             "still_safely_held_pending": still_pending,
         }
+
+    def fetch_all_external_ids(self, source_id: str) -> set[str]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT external_id FROM person_external_ids WHERE source_id = %s",
+                (source_id,),
+            )
+            return {str(r[0]) for r in cur.fetchall() if r[0]}
+
+    def fetch_existing_norm_dob_keys(self) -> dict[tuple[str, str], list[str]]:
+        """Return (normalized_name, YYYY-MM-DD) -> list of person_id strings for strict delta dedup."""
+        out: dict[tuple[str, str], list[str]] = {}
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT normalized_name, birth_date::text, id::text
+                FROM persons
+                WHERE normalized_name IS NOT NULL AND birth_date IS NOT NULL
+                """
+            )
+            for norm, dob_str, pid in cur.fetchall():
+                out.setdefault((str(norm), str(dob_str)), []).append(str(pid))
+        return out
+
+    def queue_erq_candidates(self, entries: Iterable[dict[str, Any]]) -> int:
+        """Idempotently insert ambiguous delta candidates into entity_resolution_queue."""
+        items = list(entries)
+        if not items:
+            return 0
+        inserted = 0
+        with self._connect() as conn, conn.cursor() as cur:
+            for item in items:
+                ext_id = str(item["external_id"])
+                notes = str(item["notes"])
+                cur.execute(
+                    """
+                    SELECT 1 FROM entity_resolution_queue
+                    WHERE source_id = %s AND external_id = %s AND status = 'pending'
+                    LIMIT 1
+                    """,
+                    (str(item.get("source_id", "wikidata")), ext_id),
+                )
+                if cur.fetchone():
+                    continue
+                cur.execute(
+                    """
+                    INSERT INTO entity_resolution_queue
+                      (source_id, external_id, raw_name, candidate_person_ids, match_score, status, notes)
+                    VALUES (%s, %s, %s, %s::uuid[], %s, 'pending', %s)
+                    """,
+                    (
+                        str(item.get("source_id", "wikidata")),
+                        ext_id,
+                        str(item["raw_name"]),
+                        list(item.get("candidate_person_ids") or []),
+                        float(item.get("match_score", 0.9)),
+                        notes,
+                    ),
+                )
+                inserted += cur.rowcount or 0
+            conn.commit()
+        return inserted
+
+    def recompute_competition_season_players_tracked(self) -> int:
+        """Recompute competition_seasons.players_tracked from COUNT(DISTINCT ps.person_id)."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE competition_seasons cs
+                SET players_tracked = COALESCE(a.cnt, 0), updated_at = NOW()
+                FROM (
+                  SELECT cs2.id, COUNT(DISTINCT ps.person_id)::int AS cnt
+                  FROM competition_seasons cs2
+                  LEFT JOIN player_seasons ps ON ps.competition_season_id = cs2.id
+                  GROUP BY cs2.id
+                ) a
+                WHERE cs.id = a.id AND cs.players_tracked IS DISTINCT FROM a.cnt
+                """
+            )
+            updated = cur.rowcount or 0
+            conn.commit()
+        return updated
 
     def refresh_materialized_views(self) -> None:
         with self._connect() as conn, conn.cursor() as cur:

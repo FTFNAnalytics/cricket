@@ -23,6 +23,12 @@ _PRIMARY_KEY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("key_pulse", "pulse"),
     ("key_bcci", "bcci"),
     ("key_nvplay", "nvplay"),
+    ("key_bigbash", "bigbash"),
+    ("key_cricingif", "cricingif"),
+    ("key_cricketworld", "cricketworld"),
+    ("key_cricheroes", "cricheroes"),
+    ("key_opta", "opta"),
+    ("key_crichq", "crichq"),
     ("key_wikidata", "wikidata"),
 )
 
@@ -33,6 +39,7 @@ _EXTRA_KEY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("key_pulse_2", "pulse_key"),
     ("key_bcci_2", "bcci_key"),
     ("key_nvplay_2", "nvplay_key"),
+    ("key_opta_2", "opta_key"),
 )
 
 

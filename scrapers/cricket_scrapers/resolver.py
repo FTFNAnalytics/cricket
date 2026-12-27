@@ -116,7 +116,7 @@ def _merge_person_records(base: PersonRecord, other: PersonRecord) -> PersonReco
         source_id=base.source_id,
         nationality=base.nationality if base.nationality != "Unknown" else other.nationality,
         gender=other.gender if (other.gender_verified and not base.gender_verified) else base.gender,
-        role=base.role,
+        role=base.role if base.role != "unknown" else other.role,
         birth_date=base.birth_date or other.birth_date,
         birth_year=base.birth_year or other.birth_year,
         birth_city=base.birth_city or other.birth_city,
@@ -137,12 +137,20 @@ def _merge_person_records(base: PersonRecord, other: PersonRecord) -> PersonReco
 class ResolverIndex:
     """O(1)-lookup deterministic identity index over existing DB persons."""
 
-    def __init__(self, existing_pool: Iterable[ExistingPerson]) -> None:
+    def __init__(
+        self,
+        existing_pool: Iterable[ExistingPerson],
+        *,
+        blocked_collision_qids: Iterable[str] | None = None,
+    ) -> None:
         self.by_person_id: dict[str, ExistingPerson] = {}
         self.by_ext_id: dict[tuple[str, str], str] = {}
         self.by_person_ext_ids: dict[str, dict[str, set[str]]] = {}
         self.by_norm_name: dict[str, list[ExistingPerson]] = {}
         self.used_slugs: set[str] = set()
+        self.blocked_collision_qids: frozenset[str] = frozenset(
+            str(q).strip().upper() for q in (blocked_collision_qids or ()) if q and str(q).strip()
+        )
         for cand in existing_pool:
             self._register(cand)
 
@@ -322,6 +330,14 @@ class ResolverIndex:
                     reason="conflicting_wikidata_qid",
                     candidate_ids=[pid],
                 )
+            # 2b2: ERQ-quarantined multi-QID collision QID must NEVER silently attach even when cand.wikidata_qid IS NULL
+            if inc_qid and inc_qid in self.blocked_collision_qids:
+                return ResolutionDecision(
+                    action="queue_review",
+                    confidence=0.30,
+                    reason="blocked_collision_qid",
+                    candidate_ids=[pid],
+                )
             # 2c: Cross-gender contradiction on an active-match DB person
             if incoming.gender_verified and cand.has_active_matches and incoming.gender != cand.gender:
                 return ResolutionDecision(
@@ -337,6 +353,16 @@ class ResolverIndex:
                 matched_person_id=pid,
                 confidence=1.0 if best_tier == "cricsheet" else 0.99,
                 reason=reason,
+            )
+
+        # Guard 2d: ERQ-quarantined collision QID with no DB external-ID hit must also stay in review queue
+        if inc_qid and inc_qid in self.blocked_collision_qids:
+            name_cands = [c.person_id for c in self.by_norm_name.get(norm, [])] if norm else []
+            return ResolutionDecision(
+                action="queue_review",
+                confidence=0.30,
+                reason="blocked_collision_qid",
+                candidate_ids=name_cands,
             )
 
         # Guard 3: Reject blank or punctuation-only names from creating new person rows
@@ -683,6 +709,7 @@ def resolve_person(
     incoming: PersonRecord,
     existing_pool: list[ExistingPerson],
     incoming_team_seasons: set[tuple[str, int]] | None = None,
+    blocked_collision_qids: set[str] | None = None,
 ) -> ResolutionDecision:
     """
     4-step deterministic cricket entity resolver:
@@ -691,4 +718,7 @@ def resolve_person(
       3. Normalized name + team/season overlap (with birth_year +/-1 compatibility & no conflicting IDs).
       4. Ambiguity hold queue: NEVER silently auto-merge homonymous players.
     """
-    return ResolverIndex(existing_pool).resolve_one(incoming, incoming_team_seasons=incoming_team_seasons)
+    return ResolverIndex(
+        existing_pool,
+        blocked_collision_qids=blocked_collision_qids,
+    ).resolve_one(incoming, incoming_team_seasons=incoming_team_seasons)

@@ -9,7 +9,7 @@ cricketers whose Wikipedia pages have sparse/empty infobox stat tables (e.g.,
 
 Strict Zero-Fabrication Guardrails:
   - Emits ONLY `coverage_status = 'roster_only'` (`matches = 0`, all stat fields NULL) stints.
-  - Requires explicit 4-digit career year (1801..2026) in the matching prose sentence (never uses
+  - Requires explicit 4-digit career year (1801..current year) in the matching prose sentence (never uses
     birth/death years as season years!).
   - Maps teams strictly through `classify_p54_team()` (100% slug parity with existing DB) and
     verifies gender parity against `competition.gender`.
@@ -22,6 +22,7 @@ Strict Zero-Fabrication Guardrails:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 import hashlib
 import re
 from typing import Any, Sequence
@@ -60,7 +61,10 @@ _PROSE_PLAYED_FOR_RE = re.compile(
 
 # Explicit career year matcher (ignores "born YYYY", "died YYYY", and ref dates)
 _CAREER_YEAR_RE = re.compile(r"\b(18[0-9]{2}|19[0-9]{2}|20[012][0-9])\b")
-_BORN_DIED_YEAR_RE = re.compile(r"\b(?:born|died|aged)\s+(?:\d{1,2}\s+\w+\s+)?\d{4}\b", re.IGNORECASE)
+_BORN_DIED_YEAR_RE = re.compile(
+    r"\b(?:born|died|aged)\s+(?:in\s+)?(?:c\.?\s*)?(?:\d{1,2}\s+\w+\s+|\w+\s+\d{1,2},?\s+)?\d{4}\b",
+    re.IGNORECASE,
+)
 
 # Category demonym/nation cricketer extractor
 _CAT_NATION_RE = re.compile(
@@ -127,18 +131,140 @@ class WikipediaProseTeamsResult:
     origin_clubs_matched: int = 0
 
 
-def _extract_first_career_year(tail_text: str, birth_year: int | None = None) -> int | None:
-    """Extract the first valid career year (1801..2026) from a prose sentence tail."""
+_LEAD_SUBJECT_LIFESPAN_RE = re.compile(
+    r"(?:'''[^'\n]+'''|^[A-Z][A-Za-z'.,\-]*(?:\s+(?:van|de|der|da|di|le|la|al|el|ul|[A-Z][A-Za-z'.,\-]*)){0,5})"
+    r"(?:\s+(?!(?:is|was|played|coached|represented|represents|appeared|captained|led|won|scored|bowled|served|managed|retired|became|began|made|who|for|in|at|with|and|the|a|an)\b)[A-Za-z'.,\-]+){0,3}"
+    r"\s*\(([^)\n]{4,120})\)"
+)
+_LIFESPAN_DEATH_YEAR_RE = re.compile(
+    r"(?:1[789]\d{2}|20[012]\d)\s*[–\-—]\s*(?:c\.?\s*)?(?:\d{1,2}\s+[A-Za-z]+\s+|[A-Za-z]+\s+\d{1,2},?\s+)?(1[789]\d{2}|20[012]\d)\b",
+    re.IGNORECASE,
+)
+_RELATIVE_DIED_PREFIX_RE = re.compile(
+    r"(?i:\b(?:father|mother|parents?|brother|sister|wife|husband|spouse|(?<!,\s)son(?!\s+of\b)|(?<!,\s)daughter(?!\s+of\b)|uncle|aunt|cousin|grandfather|grandmother|mentor|coach|friend|teammate))"
+    r"(?:,\s*[A-Z][A-Za-z'.\-]*(?:\s+[A-Z][A-Za-z'.\-]*){0,3},?|\s+[A-Z][A-Za-z'.\-]*(?:\s+[A-Z][A-Za-z'.\-]*){0,2})?"
+    r"(?:\s+(?i:also|had|has|subsequently|later|then|tragically|unexpectedly))*\s+$"
+)
+_DIED_YEAR_RE = re.compile(
+    r"\bdied\b[^.\n]{0,40}?\b(?:c\.?\s*)?(1[789]\d{2}|20[012]\d)\b",
+    re.IGNORECASE,
+)
+_PRE_YEAR_DISAMBIG_RE = re.compile(r"\(\s*pre-\d{4}\s*\)", re.IGNORECASE)
+_PROSE_WIKILINK_PIPE_RE = re.compile(r"\[\[[^|\]]+\|([^\]]+)\]\]")
+_PROSE_CIT_TPL_PREFIXES: tuple[str, ...] = (
+    "cite",
+    "citation",
+    "sfn",
+    "sfnp",
+    "sfnm",
+    "efn",
+    "harv",
+    "refn",
+    "note",
+    "cn",
+    "citation needed",
+    "dead link",
+)
+
+
+def _strip_prose_citation_templates(text: str) -> str:
+    """Remove balanced (and unclosed trailing) {{cite...}}/{{sfn...}}/{{efn...}}/{{harv...}}/{{cn...}} templates from prose tails."""
+    n = len(text)
+    out: list[str] = []
+    pos = 0
+    i = 0
+    while i < n - 1:
+        if text[i] == "{" and text[i + 1] == "{":
+            start = i
+            depth = 1
+            j = i + 2
+            while j < n - 1 and depth > 0:
+                if text[j] == "{" and text[j + 1] == "{":
+                    depth += 1
+                    j += 2
+                elif text[j] == "}" and text[j + 1] == "}":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            if depth == 0:
+                inner = text[start + 2 : j - 2]
+                head = re.split(r"[|\n]", inner, maxsplit=1)[0].strip().lower()
+                if any(
+                    head == p or head.startswith(f"{p} ") or head.startswith(f"{p}-") or head.startswith(f"{p}_")
+                    for p in _PROSE_CIT_TPL_PREFIXES
+                ):
+                    out.append(text[pos:start])
+                    out.append(" ")
+                    pos = j
+                i = j
+                continue
+            else:
+                inner = text[start + 2 :]
+                head = re.split(r"[|\n]", inner, maxsplit=1)[0].strip().lower()
+                if any(
+                    head == p or head.startswith(f"{p} ") or head.startswith(f"{p}-") or head.startswith(f"{p}_")
+                    for p in _PROSE_CIT_TPL_PREFIXES
+                ):
+                    out.append(text[pos:start])
+                    out.append(" ")
+                    pos = n
+                    break
+        i += 1
+    if pos == 0:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _extract_death_year_from_lead(text: str) -> int | None:
+    """Extract death year from the bolded subject's lead lifespan parenthetical or explicit 'died ... YYYY'."""
+    if not text:
+        return None
+    current_year = date.today().year
+    scope = text[:1200]
+    # Anchor lifespan strictly to the subject's opening parenthetical so living players'
+    # club/coaching spans like '(1985–1990)' later in the lead never masquerade as death years.
+    sm = _LEAD_SUBJECT_LIFESPAN_RE.search(scope)
+    if sm:
+        paren_body = sm.group(1)
+        lm = _LIFESPAN_DEATH_YEAR_RE.search(paren_body)
+        if lm:
+            yr = int(lm.group(1))
+            if 1701 <= yr <= current_year:
+                return yr
+    for dm in _DIED_YEAR_RE.finditer(scope):
+        prefix = scope[max(0, dm.start() - 64) : dm.start()]
+        if _RELATIVE_DIED_PREFIX_RE.search(prefix):
+            continue
+        yr = int(dm.group(1))
+        if 1701 <= yr <= current_year:
+            return yr
+    return None
+
+
+def _extract_first_career_year(
+    tail_text: str,
+    birth_year: int | None = None,
+    death_year: int | None = None,
+) -> int | None:
+    """Extract the first valid career year (1801..current year) from a prose sentence tail."""
     if not tail_text:
         return None
-    if _YEAR_FILTER_NON_SEASON_CONTEXT.search(tail_text):
-        tail_text = re.split(r"<ref|\{\{", tail_text, maxsplit=1)[0]
-    cleaned = _BORN_DIED_YEAR_RE.sub(" ", tail_text)
+    current_year = date.today().year
+    cleaned = _strip_prose_citation_templates(tail_text)
+    if _YEAR_FILTER_NON_SEASON_CONTEXT.search(cleaned):
+        cleaned = re.split(r"<ref|\{\{", cleaned, maxsplit=1)[0]
+    cleaned = _PROSE_WIKILINK_PIPE_RE.sub(r"\1", cleaned)
+    cleaned = _PRE_YEAR_DISAMBIG_RE.sub(" ", cleaned)
+    cleaned = _BORN_DIED_YEAR_RE.sub(" ", cleaned)
     for m in _CAREER_YEAR_RE.finditer(cleaned):
         yr = int(m.group(1))
-        if yr < 1801 or yr > 2026:
+        if yr < 1801 or yr > current_year:
             continue
         if birth_year is not None and yr < birth_year + 12:
+            continue
+        if death_year is not None and yr > death_year:
             continue
         return yr
     return None
@@ -209,6 +335,7 @@ def parse_prose_page(
 
     # 1. Bio hints (nationality if Unknown, batting/bowling/role)
     lead = _extract_lead_prose(wikitext)
+    death_year = _extract_death_year_from_lead(lead or wikitext)
     bat_hand, bowl_style, role_hint, prose_nat = _extract_prose_bio_hints(wikitext)
     resolved_nat: str | None = None
     if not existing_nationality or existing_nationality == "Unknown":
@@ -281,7 +408,7 @@ def parse_prose_page(
         if comp_gender != gender:
             continue
 
-        yr = _extract_first_career_year(tail, birth_year=birth_year)
+        yr = _extract_first_career_year(tail, birth_year=birth_year, death_year=death_year)
         if yr is None:
             continue
         skey = (comp_slug, str(yr), tslug)
@@ -314,7 +441,7 @@ def parse_prose_page(
         )
 
     # 4. Also check [[Category:<Team> cricketers]] for origin club linking (and stint if single explicit year in prose)
-    fallback_yr = _extract_first_career_year(lead, birth_year=birth_year) if not stints else None
+    fallback_yr = _extract_first_career_year(lead, birth_year=birth_year, death_year=death_year) if not stints else None
     for cat in categories:
         low_c = cat.lower()
         if any(tok in low_c for tok in _CAT_TEAM_SKIP_TOKENS):
@@ -395,6 +522,7 @@ def run(
     targets: Sequence[dict[str, Any]],
     *,
     known_school_slug_by_name: dict[str, str] | None = None,
+    title_to_owner_qid: dict[str, str] | None = None,
     batch_size: int = 50,
     limit: int = 0,
     force: bool = False,
@@ -407,6 +535,11 @@ def run(
     """
     res = WikipediaProseTeamsResult()
     schools_map = known_school_slug_by_name or {}
+    owner_lookup: dict[str, str] = (
+        {_norm_title(k): v.strip().upper() for k, v in title_to_owner_qid.items() if k and v}
+        if title_to_owner_qid
+        else {}
+    )
 
     ordered = sorted(
         (t for t in targets if t.get("qid") and t.get("title")),
@@ -427,7 +560,8 @@ def run(
         form_data = {
             "action": "query",
             "titles": "|".join(titles),
-            "prop": "revisions|categories",
+            "prop": "revisions|categories|pageprops",
+            "ppprop": "wikibase_item|disambiguation",
             "rvprop": "content",
             "rvslots": "main",
             "cllimit": "500",
@@ -446,7 +580,15 @@ def run(
 
         qobj = payload.get("query") or {}
         norm_map = {_norm_title(n["from"]): n["to"] for n in (qobj.get("normalized") or []) if "from" in n and "to" in n}
-        redir_map = {_norm_title(r["from"]): r["to"] for r in (qobj.get("redirects") or []) if "from" in r and "to" in r}
+        redir_map: dict[str, str] = {}
+        fragment_redir_sources: set[str] = set()
+        for r in qobj.get("redirects") or []:
+            if "from" in r and "to" in r:
+                src_norm = _norm_title(str(r["from"]))
+                if r.get("tofragment"):
+                    fragment_redir_sources.add(src_norm)
+                else:
+                    redir_map[src_norm] = str(r["to"])
         pages_by_title: dict[str, dict[str, Any]] = {}
         for p in qobj.get("pages") or []:
             pt = str(p.get("title") or "").strip()
@@ -457,21 +599,46 @@ def run(
             qid = str(t["qid"]).upper()
             raw_title = str(t["title"]).strip()
             cur = raw_title
+            hit_fragment = False
             for _ in range(5):
                 key = _norm_title(cur)
+                if key in fragment_redir_sources:
+                    hit_fragment = True
+                    break
                 if key in norm_map:
                     cur = norm_map[key]
                 elif key in redir_map:
                     cur = redir_map[key]
                 else:
                     break
+            if hit_fragment:
+                res.redirects_to_lists_skipped += 1
+                continue
             p = pages_by_title.get(_norm_title(cur))
             if p is None:
                 continue
-            final_title = str(p.get("title") or "").strip()
-            if final_title.lower().startswith("list of "):
+            pp = p.get("pageprops") or {}
+            if "disambiguation" in pp:
                 res.redirects_to_lists_skipped += 1
                 continue
+            final_title = str(p.get("title") or "").strip()
+            final_low = final_title.lower()
+            if (
+                final_low.startswith("list of ")
+                or final_low.endswith((" squads", " cricket team", " cricket club", " county cricket club"))
+                or re.search(r"\bcricket team in .+ in \d{4}\b", final_low)
+            ):
+                res.redirects_to_lists_skipped += 1
+                continue
+            if _norm_title(final_title) != _norm_title(raw_title):
+                owner_qid = owner_lookup.get(_norm_title(final_title))
+                if owner_qid and owner_qid != qid:
+                    res.redirects_to_lists_skipped += 1
+                    continue
+                pp_qid = str(pp.get("wikibase_item") or "").strip().upper()
+                if pp_qid and pp_qid != qid:
+                    res.redirects_to_lists_skipped += 1
+                    continue
             article_url = f"https://en.wikipedia.org/wiki/{urllib.parse.quote(final_title.replace(' ', '_'))}"
             if article_url in used_article_urls:
                 # Guarantee Check 9.26: zero cross-person duplicate Wikipedia stint URLs!

@@ -19,7 +19,7 @@ CricketFormat = Literal[
 ]
 CoverageStatus = Literal["planned", "roster_only", "matchday_sheets", "full_stats"]
 Gender = Literal["men", "women"]
-PlayerRole = Literal["batter", "bowler", "all_rounder", "wicketkeeper"]
+PlayerRole = Literal["batter", "bowler", "all_rounder", "wicketkeeper", "unknown"]
 
 EXTERNAL_SOURCE_MAP: dict[str, str] = {
     "cricsheet": "cricsheet",
@@ -36,6 +36,18 @@ EXTERNAL_SOURCE_MAP: dict[str, str] = {
     "bcci_key": "bcci_key",
     "nvplay": "nvplay_key",
     "nvplay_key": "nvplay_key",
+    "bigbash": "bigbash_key",
+    "bigbash_key": "bigbash_key",
+    "cricingif": "cricingif_key",
+    "cricingif_key": "cricingif_key",
+    "cricketworld": "cricketworld_key",
+    "cricketworld_key": "cricketworld_key",
+    "cricheroes": "cricheroes_key",
+    "cricheroes_key": "cricheroes_key",
+    "opta": "opta_key",
+    "opta_key": "opta_key",
+    "crichq": "crichq_key",
+    "crichq_key": "crichq_key",
     "wikipedia_lists": "wikipedia_lists",
     "wikipedia_multilingual": "wikipedia_multilingual",
     "internet_archive_pd": "internet_archive_pd",
@@ -61,7 +73,7 @@ class PersonRecord:
     source_id: str
     nationality: str = "Unknown"
     gender: Gender = "men"
-    role: PlayerRole = "all_rounder"
+    role: PlayerRole = "unknown"
     birth_date: date | None = None
     birth_year: int | None = None
     birth_city: str | None = None

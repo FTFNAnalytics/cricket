@@ -2006,7 +2006,7 @@ export class SeedCricketRepository implements CricketRepository {
           type: 'player',
           slug: p.slug,
           label: p.fullName,
-          sublabel: `${p.nationality} · ${p.gender === 'women' ? 'Women’s' : 'Men’s'} · ${p.role.replace('_', ' ')}`,
+          sublabel: `${p.nationality} · ${p.gender === 'women' ? 'Women’s' : 'Men’s'} · ${p.role === 'unknown' ? 'cricketer' : p.role.replace('_', ' ')}`,
           href: `/players/${p.slug}`,
         });
       }
@@ -2357,7 +2357,15 @@ export class PostgresCricketRepository implements CricketRepository {
       params.push(`%${escapeLikePattern(q)}%`);
       const qIdx = params.length;
       where.push(
-        `(full_name ILIKE $${qIdx} ESCAPE '\\' OR slug ILIKE $${qIdx} ESCAPE '\\' OR nationality ILIKE $${qIdx} ESCAPE '\\' OR EXISTS (SELECT 1 FROM person_aliases pa WHERE pa.person_id = mv_player_career_summary.person_id AND pa.alias_name ILIKE $${qIdx} ESCAPE '\\'))`,
+        `mv_player_career_summary.person_id IN (
+          SELECT id FROM persons WHERE full_name ILIKE $${qIdx} ESCAPE '\\'
+          UNION
+          SELECT id FROM persons WHERE slug ILIKE $${qIdx} ESCAPE '\\'
+          UNION
+          SELECT id FROM persons WHERE nationality ILIKE $${qIdx} ESCAPE '\\'
+          UNION
+          SELECT pa.person_id FROM person_aliases pa WHERE pa.alias_name ILIKE $${qIdx} ESCAPE '\\'
+        )`,
       );
     }
 
@@ -2619,7 +2627,7 @@ export class PostgresCricketRepository implements CricketRepository {
       nationality: String(p.nationality ?? 'Unknown'),
       nationalTeamCodes: Array.isArray(p.national_team_codes) ? (p.national_team_codes as string[]) : [],
       gender: (p.gender === 'women' ? 'women' : 'men') as Gender,
-      role: (p.role ?? 'all_rounder') as PlayerRecord['role'],
+      role: (p.role ?? 'unknown') as PlayerRecord['role'],
       battingHand: p.batting_hand ?? undefined,
       bowlingStyle: p.bowling_style ?? undefined,
       isAllFormat: Boolean(p.is_all_format),
@@ -2699,7 +2707,7 @@ export class PostgresCricketRepository implements CricketRepository {
       nationality: String(r.nationality ?? 'Unknown'),
       nationalTeamCodes: teamCodes,
       gender: (r.gender === 'women' ? 'women' : 'men') as Gender,
-      role: (r.role ?? 'all_rounder') as PlayerCareerSummary['role'],
+      role: (r.role ?? 'unknown') as PlayerCareerSummary['role'],
       totalStints: Number(r.total_stints ?? 0),
       fullStatsStints: Number(r.full_stats_stints ?? 0),
       matchdayStints: Number(r.matchday_stints ?? 0),
@@ -4435,7 +4443,7 @@ export class PostgresCricketRepository implements CricketRepository {
       slug: String(r.slug),
       fullName: String(r.full_name),
       nationality: String(r.nationality ?? 'Unknown'),
-      role: (r.role ?? 'all_rounder') as RelatedPlayerLink['role'],
+      role: (r.role ?? 'unknown') as RelatedPlayerLink['role'],
       connectionReason: String(r.reason),
     }));
   }
@@ -4706,7 +4714,7 @@ export class PostgresCricketRepository implements CricketRepository {
       nationality: String(r.nationality ?? 'Unknown'),
       nationalTeamCodes: Array.isArray(r.national_team_codes) ? (r.national_team_codes as string[]) : [],
       gender: (r.gender === 'women' ? 'women' : 'men') as Gender,
-      role: (r.role ?? 'all_rounder') as LeaderboardEntry['role'],
+      role: (r.role ?? 'unknown') as LeaderboardEntry['role'],
       matches: Number(r.total_matches ?? 0),
       inningsBatted: Number(r.total_innings ?? 0),
       runs: Number(r.total_runs ?? 0),
@@ -4958,7 +4966,7 @@ export class PostgresCricketRepository implements CricketRepository {
        WHERE c.slug = $1 AND ps.season_label = $2
        GROUP BY p.slug, p.full_name, p.nationality, p.role, t.slug, t.name
        ORDER BY matches DESC, runs DESC, wickets DESC
-       LIMIT 10000`,
+       LIMIT 25000`,
       [compSlug, season.seasonLabel],
     );
 
@@ -4968,7 +4976,7 @@ export class PostgresCricketRepository implements CricketRepository {
       nationality: String(r.nationality ?? 'Unknown'),
       teamSlug: String(r.team_slug),
       teamName: String(r.team_name),
-      role: (r.role ?? 'all_rounder') as SeasonPlayerStat['role'],
+      role: (r.role ?? 'unknown') as SeasonPlayerStat['role'],
       matches: Number(r.matches ?? 0),
       runs: Number(r.runs ?? 0),
       wickets: Number(r.wickets ?? 0),
@@ -5035,7 +5043,7 @@ export class PostgresCricketRepository implements CricketRepository {
          GROUP BY ps.season_label, ps.season_start_year, ps.format, c.slug, c.name, c.short_name,
                   p.slug, p.full_name, p.nationality, p.role
          ORDER BY ps.season_start_year DESC, c.name ASC, matches DESC, runs DESC
-         LIMIT 6000`,
+         LIMIT 25000`,
         [team.id],
       ),
       this.pool.query(
@@ -5067,7 +5075,7 @@ export class PostgresCricketRepository implements CricketRepository {
         nationality: String(r.nationality ?? 'Unknown'),
         teamSlug,
         teamName: String(team.name),
-        role: (r.role ?? 'all_rounder') as SeasonPlayerStat['role'],
+        role: (r.role ?? 'unknown') as SeasonPlayerStat['role'],
         matches: Number(r.matches ?? 0),
         runs: Number(r.runs ?? 0),
         wickets: Number(r.wickets ?? 0),
@@ -5366,7 +5374,7 @@ export class PostgresCricketRepository implements CricketRepository {
         type: 'player',
         slug: String(p.slug),
         label: String(p.full_name),
-        sublabel: `${p.nationality ?? 'Global'} · ${p.gender === 'women' ? 'Women’s' : 'Men’s'} · ${String(p.role ?? 'all_rounder').replace('_', ' ')}`,
+        sublabel: `${p.nationality ?? 'Global'} · ${p.gender === 'women' ? 'Women’s' : 'Men’s'} · ${!p.role || p.role === 'unknown' ? 'cricketer' : String(p.role).replace('_', ' ')}`,
         href: `/players/${p.slug}`,
       });
     }
@@ -5421,8 +5429,40 @@ export class PostgresCricketRepository implements CricketRepository {
     batchSize = 2000,
   ): Promise<PlayerCsvExportRow[]> {
     if (containsNullByte(cursor?.lastSlug)) return [];
+    const extSelectSql = `
+      SELECT
+        person_id,
+        (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricsheet'))[1] AS cricsheet_id,
+        (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'wikidata'))[1] AS wikidata_id,
+        (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricinfo_key'))[1] AS cricinfo_key,
+        (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricbuzz_key'))[1] AS cricbuzz_key,
+        (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricketarchive_key'))[1] AS cricketarchive_key
+      FROM person_external_ids
+      WHERE person_id = ANY(ARRAY(SELECT person_id FROM page))
+      GROUP BY person_id`;
+    const pageCteSql = cursor
+      ? `WITH page AS MATERIALIZED (
+           (SELECT * FROM mv_player_career_summary
+            WHERE is_indexable = TRUE AND total_matches = $1::int AND slug > $2::text
+            ORDER BY total_matches DESC, slug ASC
+            LIMIT $3)
+           UNION ALL
+           (SELECT * FROM mv_player_career_summary
+            WHERE is_indexable = TRUE AND total_matches < $1::int
+            ORDER BY total_matches DESC, slug ASC
+            LIMIT $3)
+           ORDER BY total_matches DESC, slug ASC
+           LIMIT $3
+         )`
+      : `WITH page AS MATERIALIZED (
+           SELECT * FROM mv_player_career_summary
+           WHERE is_indexable = TRUE
+           ORDER BY total_matches DESC, slug ASC
+           LIMIT $1
+         )`;
     const { rows } = await this.pool.query(
-      `SELECT
+      `${pageCteSql}
+       SELECT
          pcs.*,
          TO_CHAR(p.birth_date, 'YYYY-MM-DD') AS birth_date_iso,
          p.birth_region,
@@ -5431,27 +5471,11 @@ export class PostgresCricketRepository implements CricketRepository {
          ext.cricinfo_key,
          ext.cricbuzz_key,
          ext.cricketarchive_key
-       FROM (
-         SELECT *
-         FROM mv_player_career_summary
-         WHERE is_indexable = TRUE
-           AND ($1::int IS NULL OR (total_matches < $1::int) OR (total_matches = $1::int AND slug > $2::text))
-         ORDER BY total_matches DESC, slug ASC
-         LIMIT $3
-       ) pcs
+       FROM page pcs
        JOIN persons p ON p.id = pcs.person_id
-       LEFT JOIN LATERAL (
-         SELECT
-           (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricsheet'))[1] AS cricsheet_id,
-           (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'wikidata'))[1] AS wikidata_id,
-           (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricinfo_key'))[1] AS cricinfo_key,
-           (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricbuzz_key'))[1] AS cricbuzz_key,
-           (ARRAY_AGG(external_id ORDER BY created_at ASC, external_id ASC) FILTER (WHERE source_id = 'cricketarchive_key'))[1] AS cricketarchive_key
-         FROM person_external_ids e
-         WHERE e.person_id = pcs.person_id
-       ) ext ON TRUE
+       LEFT JOIN (${extSelectSql}) ext ON ext.person_id = pcs.person_id
        ORDER BY pcs.total_matches DESC, pcs.slug ASC`,
-      [cursor ? cursor.lastTotalMatches : null, cursor ? cursor.lastSlug : null, batchSize],
+      cursor ? [cursor.lastTotalMatches, cursor.lastSlug, batchSize] : [batchSize],
     );
 
     return rows.map((r) => ({

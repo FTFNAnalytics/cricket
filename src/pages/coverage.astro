@@ -158,7 +158,7 @@ const jsonLd = buildDatasetJsonLd(
                     <details class="coverage-season-details">
                       <summary>View {c.seasons.length} {c.seasons.length === 1 ? 'season' : 'seasons'}</summary>
                       <ul class="coverage-season-list">
-                        {c.seasons.map((s) => (
+                        {c.seasons.slice(0, 20).map((s) => (
                           <li>
                             <a href={`/competitions/${c.slug}/${slugifySegment(s.seasonLabel)}`}>
                               <strong>{s.seasonLabel}</strong>
@@ -171,6 +171,13 @@ const jsonLd = buildDatasetJsonLd(
                             </span>
                           </li>
                         ))}
+                        {c.seasons.length > 20 && (
+                          <li>
+                            <a href={`/competitions/${c.slug}`}>
+                              <strong>Browse all {formatNumber(c.seasons.length)} seasons →</strong>
+                            </a>
+                          </li>
+                        )}
                       </ul>
                     </details>
                   )}

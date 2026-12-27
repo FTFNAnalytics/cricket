@@ -44,13 +44,14 @@ dddd4444,Lord's,Lord's,99999,
 
 
 class TestCricsheetRegisterParsers(unittest.TestCase):
-    def test_people_csv_all_12_mapped_cross_keys_and_ignores_unmapped(self) -> None:
+    def test_people_csv_all_19_mapped_cross_keys_including_007_sources(self) -> None:
         people = parse_people_csv(SAMPLE_FULL_PEOPLE_CSV)
         self.assertEqual(len(people), 2)
 
         chopra = people[0]
         self.assertEqual(chopra.cricsheet_id, "57a7b064")
         self.assertEqual(chopra.full_name, "A Chopra")
+        self.assertEqual(chopra.role, "unknown")
 
         ext_pairs = set(chopra.iter_external_ids())
         expected_pairs = {
@@ -67,13 +68,15 @@ class TestCricsheetRegisterParsers(unittest.TestCase):
             ("nvplay_key", "nv1"),
             ("nvplay_key", "nv2"),
             ("cricbuzz_key", "cb1"),
+            ("bigbash_key", "bb1"),
+            ("cricingif_key", "cg1"),
+            ("cricketworld_key", "cw1"),
+            ("cricheroes_key", "ch1"),
+            ("opta_key", "op1"),
+            ("opta_key", "op2"),
+            ("crichq_key", "cq1"),
         }
         self.assertEqual(ext_pairs, expected_pairs)
-        # Ensure unmapped non-schema keys (bigbash, opta, cricheroes, etc.) are never emitted
-        sources = {src for src, _ in ext_pairs}
-        self.assertNotIn("bigbash", sources)
-        self.assertNotIn("opta", sources)
-        self.assertNotIn("cricheroes", sources)
 
     def test_people_unique_name_aliases_emitted_only_when_distinct(self) -> None:
         aliases = parse_people_unique_name_aliases(SAMPLE_FULL_PEOPLE_CSV)

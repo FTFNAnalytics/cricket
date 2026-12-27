@@ -43,15 +43,43 @@ from .wikipedia_infobox import (
 )
 
 WIKIDATA_API_URL = "https://www.wikidata.org/w/api.php"
-MULTILINGUAL_WIKIS: tuple[str, ...] = ("ur", "hi", "mr", "ta", "bn", "te")
+MULTILINGUAL_WIKIS: tuple[str, ...] = ("ur", "hi", "mr", "ta", "bn", "te", "pa")
+ALIAS_ONLY_WIKIS: tuple[str, ...] = (
+    "de",
+    "simple",
+    "ml",
+    "fa",
+    "kn",
+    "ne",
+    "or",
+    "si",
+    "mai",
+    "sat",
+    "af",
+    "ja",
+    "as",
+    "gu",
+    "nl",
+    "da",
+    "sv",
+    "vi",
+    "id",
+    "zh",
+    "ms",
+    "ru",
+    "skr",
+    "ps",
+    "sd",
+)
 
-# Unicode digit translation table (Devanagari, Arabic-Indic/Persian/Urdu, Bengali, Tamil, Telugu)
+# Unicode digit translation table (Devanagari, Arabic-Indic/Persian/Urdu, Bengali, Gurmukhi, Tamil, Telugu)
 _NATIVE_DIGIT_MAP = str.maketrans(
     {
         **{chr(0x0660 + i): str(i) for i in range(10)},  # Arabic-Indic
         **{chr(0x06F0 + i): str(i) for i in range(10)},  # Extended Arabic-Indic / Urdu
         **{chr(0x0966 + i): str(i) for i in range(10)},  # Devanagari (hi, mr)
         **{chr(0x09E6 + i): str(i) for i in range(10)},  # Bengali (bn)
+        **{chr(0x0A66 + i): str(i) for i in range(10)},  # Gurmukhi (pa)
         **{chr(0x0BE6 + i): str(i) for i in range(10)},  # Tamil (ta)
         **{chr(0x0C66 + i): str(i) for i in range(10)},  # Telugu (te)
     }
@@ -93,6 +121,23 @@ _MULTILINGUAL_COUNTRY_MAP: dict[str, str] = {
     "स्कॉटलैंड": "Scotland",
     "नीदरलैंड": "Netherlands",
     "नेपाल": "Nepal",
+    # Punjabi (Gurmukhi)
+    "ਭਾਰਤ": "India",
+    "ਪਾਕਿਸਤਾਨ": "Pakistan",
+    "ਇੰਗਲੈਂਡ": "England",
+    "ਆਸਟ੍ਰੇਲੀਆ": "Australia",
+    "ਨਿਊਜ਼ੀਲੈਂਡ": "New Zealand",
+    "ਦੱਖਣੀ ਅਫ਼ਰੀਕਾ": "South Africa",
+    "ਸ੍ਰੀਲੰਕਾ": "Sri Lanka",
+    "ਸ਼੍ਰੀਲੰਕਾ": "Sri Lanka",
+    "ਬੰਗਲਾਦੇਸ਼": "Bangladesh",
+    "ਅਫ਼ਗ਼ਾਨਿਸਤਾਨ": "Afghanistan",
+    "ਵੈਸਟ ਇੰਡੀਜ਼": "West Indies",
+    "ਜ਼ਿੰਬਾਬਵੇ": "Zimbabwe",
+    "ਆਇਰਲੈਂਡ": "Ireland",
+    "ਸਕਾਟਲੈਂਡ": "Scotland",
+    "ਨੀਦਰਲੈਂਡ": "Netherlands",
+    "ਨੇਪਾਲ": "Nepal",
     # Urdu
     "پاکستان": "Pakistan",
     "بھارت": "India",
@@ -133,8 +178,8 @@ _MULTILINGUAL_COUNTRY_MAP: dict[str, str] = {
     "இலங்கை": "Sri Lanka",
     "வங்காளதேசம்": "Bangladesh",
     "ஆப்கானித்தான்": "Afghanistan",
-    "ஆத்திரேலியா": "Australia",
     "ஆஸ்திரேலியா": "Australia",
+    "ஆத்திரேலியா": "Australia",
     "இங்கிலாந்து": "England",
     "நியூசிலாந்து": "New Zealand",
     "தென்னாப்பிரிக்கா": "South Africa",
@@ -281,7 +326,7 @@ def _fetch_wikidata_entities_batch(
         batch = ordered[i : i + 50]
         url = (
             f"{WIKIDATA_API_URL}?action=wbgetentities&ids={'|'.join(batch)}"
-            "&props=claims|labels&languages=en|mul|hi|ur|mr|ta|bn|te&format=json"
+            "&props=claims|labels&languages=en|mul|hi|ur|mr|ta|bn|te|pa&format=json"
         )
         try:
             raw = fetch_bytes(url, cache=cache, suffix=".json", force=force, timeout=30)
@@ -337,21 +382,33 @@ def run(
     existing_qids: set[str] | None = None,
     bio_gap_qids: set[str] | None = None,
     langs: Sequence[str] = MULTILINGUAL_WIKIS,
+    alias_only_langs: Sequence[str] = (),
     bio_enrich_limit: int = 2500,
     force: bool = False,
 ) -> WikipediaMultilingualResult:
     """
-    Execute Wave 5 multilingual South Asian Wikipedia harvest (`ur`, `hi`, `mr`, `ta`, `bn`, `te`).
+    Execute multilingual Wikipedia harvest.
+    Languages in `alias_only_langs` emit native-script aliases strictly for `qid in known_qids`
+    and never create new Wikidata person candidates.
     """
     res = WikipediaMultilingualResult()
     known_qids = {q.upper() for q in (existing_qids or set())}
     gaps = {q.upper() for q in (bio_gap_qids or set())}
+    alias_only_set = {lang.strip().lower() for lang in alias_only_langs if lang and lang.strip()}
+    ordered_langs: list[str] = []
+    seen_langs: set[str] = set()
+    for raw_lang in (*langs, *alias_only_langs):
+        lang = raw_lang.strip().lower()
+        if lang and lang not in seen_langs:
+            seen_langs.add(lang)
+            ordered_langs.append(lang)
 
     qid_to_lang_titles: dict[str, list[tuple[str, str]]] = {}
     new_qids: set[str] = set()
     seen_alias_keys: set[tuple[str, str]] = set()
 
-    for lang in langs:
+    for lang in ordered_langs:
+        is_alias_only = lang in alias_only_set
         query = f"""
 SELECT ?item ?title WHERE {{
   ?item wdt:P31 wd:Q5 ; wdt:P106 wd:Q12299841 .
@@ -370,11 +427,14 @@ SELECT ?item ?title WHERE {{
             qid = uri.rsplit("/", 1)[-1].upper()
             if not is_valid_wikidata_qid(qid) or not raw_title:
                 continue
+            if is_alias_only and qid not in known_qids:
+                continue
             clean_alias = _DISAMBIG_PARENS_RE.sub("", raw_title).strip()
             norm_alias = normalize_unicode_alias(clean_alias)
-            if qid not in known_qids:
+            if not is_alias_only and qid not in known_qids:
                 new_qids.add(qid)
-            qid_to_lang_titles.setdefault(qid, []).append((lang, raw_title))
+            if not is_alias_only:
+                qid_to_lang_titles.setdefault(qid, []).append((lang, raw_title))
             if clean_alias and norm_alias and len(clean_alias) <= 100:
                 akey = (qid, norm_alias)
                 if akey not in seen_alias_keys:

@@ -22,7 +22,7 @@ const validFormats = new Set([
   'associate',
 ]);
 const validGenders = new Set(['all', 'men', 'women']);
-const validRoles = new Set(['all', 'batter', 'bowler', 'all_rounder', 'wicketkeeper']);
+const validRoles = new Set(['all', 'batter', 'bowler', 'all_rounder', 'wicketkeeper', 'unknown']);
 const validTiers = new Set(['all', 'A', 'B', 'C']);
 const validSorts = new Set(['matches', 'runs', 'wickets', 'name', 'recent']);
 
@@ -137,6 +137,7 @@ const jsonLd = buildItemListJsonLd(
         <option value="bowler" selected={role === 'bowler'}>Bowler</option>
         <option value="all_rounder" selected={role === 'all_rounder'}>All-Rounder</option>
         <option value="wicketkeeper" selected={role === 'wicketkeeper'}>Wicketkeeper</option>
+        <option value="unknown" selected={role === 'unknown'}>Unknown / Unclassified</option>
       </select>
       <select name="nation" aria-label="Filter by ICC nation">
         <option value="">All Nations ({activeNations.length})</option>

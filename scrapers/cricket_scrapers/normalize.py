@@ -86,7 +86,7 @@ def is_abbreviated_initials_name(name: str | None) -> bool:
 
 
 def is_curated_slug(slug: str) -> bool:
-    return not bool(re.search(r"-(?:[0-9a-f]{8}|q[1-9][0-9]*)$", slug))
+    return not bool(re.search(r"-(?:[0-9a-f]{8}|q[1-9][0-9]*|ci[0-9]+|ca[0-9]+)$", slug))
 
 
 def build_person_slug(

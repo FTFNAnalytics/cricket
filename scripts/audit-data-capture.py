@@ -7,10 +7,14 @@ or range-season double-counting, zero domestic mdms/odms duplicate matches, full
 """
 from __future__ import annotations
 
+import argparse
+from datetime import date
 import json
 import os
 from pathlib import Path
+import re
 import sys
+import urllib.parse
 
 _SCRAPERS_DIR = str(Path(__file__).resolve().parent.parent / "scrapers")
 if _SCRAPERS_DIR not in sys.path:
@@ -72,6 +76,14 @@ FLAGSHIP_TRUTH: tuple[tuple[str, str, str], ...] = (
 
 REQUIRED_NEW_TABLES = ("player_career_totals", "venues", "person_aliases")
 REQUIRED_NEW_SOURCES = ("wikipedia", "cricketarchive_key", "bcci_key", "pulse_key", "nvplay_key")
+REQUIRED_007_SOURCES = (
+    "bigbash_key",
+    "cricingif_key",
+    "cricketworld_key",
+    "cricheroes_key",
+    "opta_key",
+    "crichq_key",
+)
 REQUIRED_MVS = (
     "mv_player_career_summary",
     "mv_player_format_career",
@@ -97,7 +109,18 @@ REQUIRED_ASSOCIATE_COMPS = (
 )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Data capture & integrity audit for The Long Road: Cricket (PostgreSQL 16)."
+    )
+    parser.add_argument(
+        "--check-raw-cache",
+        action="store_true",
+        default=False,
+        help="Run slower .raw_cache Track A wikitext dab=/hijack/bullet-hijack/born-link scans (default: off).",
+    )
+    args = parser.parse_args(argv)
+
     db_url = os.environ.get("DATABASE_URL")
     if not db_url:
         print("Set DATABASE_URL before running scripts/audit-data-capture.py", file=sys.stderr)
@@ -408,7 +431,7 @@ def main() -> int:
             SELECT COUNT(*)
             FROM persons p
             WHERE p.slug !~ '-[0-9a-f]{8}$'
-              AND p.slug !~ '-q[0-9]+$'
+              AND p.slug !~ '-q[1-9][0-9]*$'
               AND p.slug <> 'unverified-stub-cricketer'
               AND NOT EXISTS (
                 SELECT 1 FROM person_external_ids e
@@ -538,9 +561,10 @@ def main() -> int:
                 failures.append(f"Clean Associate competition {comp_slug!r} missing or has 0 matches_tracked")
 
         full_stats_matches = coverage_map.get("full_stats", (0, 0))[1]
-        print(f"  Full-stats matches tracked     : {full_stats_matches:,} (MUST BE <= 25,000)")
-        if full_stats_matches > 25000:
-            failures.append(f"Total full_stats matches_tracked = {full_stats_matches:,} exceeds 25,000 duplicate cap")
+        # 23,661 Dec-2026 Cricsheet baseline + 2,839 growth headroom; still catches +3,828 mdms/odms duplication (27,489)
+        print(f"  Full-stats matches tracked     : {full_stats_matches:,} (MUST BE <= 26,500)")
+        if full_stats_matches > 26500:
+            failures.append(f"Total full_stats matches_tracked = {full_stats_matches:,} exceeds 26,500 duplicate cap")
 
         # Hard check: ZERO empty or 0-match full_stats competition_seasons
         cur.execute(
@@ -603,9 +627,10 @@ def main() -> int:
             if cur.fetchone()[0] is None:
                 failures.append(f"Required table public.{tbl} is missing")
 
-        cur.execute("SELECT id FROM sources WHERE id = ANY(%s)", (list(REQUIRED_NEW_SOURCES),))
+        all_req_sources = (*REQUIRED_NEW_SOURCES, *REQUIRED_007_SOURCES)
+        cur.execute("SELECT id FROM sources WHERE id = ANY(%s)", (list(all_req_sources),))
         found_sources = {r[0] for r in cur.fetchall()}
-        missing_sources = set(REQUIRED_NEW_SOURCES) - found_sources
+        missing_sources = set(all_req_sources) - found_sources
         if missing_sources:
             failures.append(f"Missing required sources rows: {sorted(missing_sources)}")
 
@@ -1268,7 +1293,7 @@ def main() -> int:
         cur.execute(
             """
             SELECT COUNT(*) FROM teams
-            WHERE LOWER(name) ~ '(football club|rugby union|rugby football|a\\.f\\.c\\.|r\\.f\\.c\\.|f\\.c\\.$|\\mswans\\M|^list of )'
+            WHERE LOWER(name) ~ '(football club|rugby union|rugby football|a\\.f\\.c\\.|r\\.f\\.c\\.|f\\.c\\.|museums?|personnel changes|auctions and personnel|british (pakistanis|muslims)|^people from |alumni of |university of .* people|presidents? of |australian rules|\\mswans\\M|^list of )'
             """
         )
         non_cricket_teams = cur.fetchone()[0]
@@ -1500,12 +1525,14 @@ def main() -> int:
             """
             SELECT
               COUNT(*) FILTER (WHERE role = 'all_rounder') AS tot_ar,
+              COUNT(*) FILTER (WHERE role = 'unknown') AS tot_unk,
               COUNT(*) AS tot_all
             FROM persons
             """
         )
-        tot_ar, tot_all = cur.fetchone()
+        tot_ar, tot_unk, tot_all = cur.fetchone()
         tot_ar_pct = 100.0 * tot_ar / max(tot_all, 1)
+        tot_ar_known_pct = 100.0 * tot_ar / max(tot_all - tot_unk, 1)
 
         cur.execute(
             """
@@ -1515,13 +1542,14 @@ def main() -> int:
               COUNT(*) FILTER (WHERE role = 'batter') AS idx_bat,
               COUNT(*) FILTER (WHERE role = 'bowler') AS idx_bowl,
               COUNT(*) FILTER (WHERE role = 'wicketkeeper') AS idx_wk,
+              COUNT(*) FILTER (WHERE role = 'unknown') AS idx_unk,
               COUNT(*) FILTER (WHERE total_matches > 0 OR has_career_archive) AS stats_all,
               COUNT(*) FILTER (WHERE role = 'all_rounder' AND (total_matches > 0 OR has_career_archive)) AS stats_ar
             FROM mv_player_career_summary
             WHERE is_indexable
             """
         )
-        idx_all, idx_ar, idx_bat, idx_bowl, idx_wk, stats_all, stats_ar = cur.fetchone()
+        idx_all, idx_ar, idx_bat, idx_bowl, idx_wk, idx_unk, stats_all, stats_ar = cur.fetchone()
         idx_ar_pct = 100.0 * idx_ar / max(idx_all, 1)
         stats_ar_pct = 100.0 * stats_ar / max(stats_all, 1)
 
@@ -1529,8 +1557,8 @@ def main() -> int:
             f"  M4 Styles & Role Skew          : bh={bio_stats['with_batting_hand']:,} (bad={non_canon_bh}) "
             f"bs={bio_stats['with_bowling_style']:,} (bad={non_canon_bs}) "
             f"archetypes=[lhb={arch_lhb:,}, wrist={arch_wrist:,}, finger={arch_finger:,}, pace={arch_pace:,}] "
-            f"ar_pct=[stats={stats_ar_pct:.1f}%, idx={idx_ar_pct:.1f}%, tot={tot_ar_pct:.1f}%] "
-            f"idx_roles=[bat={idx_bat:,}, bowl={idx_bowl:,}, wk={idx_wk:,}]"
+            f"ar_pct=[stats={stats_ar_pct:.1f}%, idx={idx_ar_pct:.1f}%, tot={tot_ar_pct:.1f}%, known={tot_ar_known_pct:.1f}%] "
+            f"idx_roles=[bat={idx_bat:,}, bowl={idx_bowl:,}, wk={idx_wk:,}, unk={idx_unk:,}] unk={tot_unk:,}"
         )
         if bio_stats["with_batting_hand"] < 15000:
             failures.append(f"M4 with_batting_hand ({bio_stats['with_batting_hand']}) < 15,000")
@@ -1546,6 +1574,8 @@ def main() -> int:
             )
         if stats_ar_pct >= 25.0:
             failures.append(f"M4 stats/archive all_rounder share ({stats_ar_pct:.1f}%) >= 25.0%")
+        if tot_ar_known_pct >= 55.0:
+            failures.append(f"M4 classified all_rounder share ({tot_ar_known_pct:.1f}%) >= 55.0%")
         if tot_ar_pct >= 55.0:
             failures.append(f"M4 total all_rounder share ({tot_ar_pct:.1f}%) >= 55.0%")
         if idx_bat < 8000 or idx_bowl < 8000 or idx_wk < 1800:
@@ -1865,12 +1895,12 @@ def main() -> int:
             """
         )
         wiki_fs_ovl = cur.fetchone()[0]
-        cur.execute("SELECT COUNT(*) FROM player_seasons WHERE season_start_year <= 1800")
+        cur.execute("SELECT COUNT(*) FROM player_seasons WHERE season_start_year < 1700 OR season_start_year = 1800")
         bad_sentinel_years = cur.fetchone()[0]
         print(
             f"  M4 Wikipedia Roster Guard      : stints={wiki_ps_total:,} bad_stats={bad_wiki_stats} "
             f"bad_fmts={bad_wiki_fmts} gender_mismatch={wiki_gender_mismatch} fs_md_overlap={wiki_fs_ovl} "
-            f"sentinel_yr_le_1800={bad_sentinel_years}"
+            f"sentinel_yr_bad={bad_sentinel_years}"
         )
         if bad_wiki_stats != 0:
             failures.append(f"Found {bad_wiki_stats} wikipedia player_seasons with non-zero matches/stats or non-empty advanced_stats")
@@ -1881,7 +1911,7 @@ def main() -> int:
         if wiki_fs_ovl != 0:
             failures.append(f"Found {wiki_fs_ovl} wikipedia roster_only rows overlapping full_stats/matchday_sheets")
         if bad_sentinel_years != 0:
-            failures.append(f"Found {bad_sentinel_years} player_seasons rows with sentinel season_start_year <= 1800")
+            failures.append(f"Found {bad_sentinel_years} player_seasons rows with sentinel season_start_year < 1700 or = 1800")
 
         # 9.24b Open-Licensed Lists & Public Domain OCR Zero-Fabrication Guard
         cur.execute(
@@ -1905,6 +1935,738 @@ def main() -> int:
         if exp_ps_bad != 0:
             failures.append(
                 f"Found {exp_ps_bad} wikipedia_lists/internet_archive_pd/wikisource_pd stints violating roster_only (matches=0, NULL stats)"
+            )
+
+        # 9.24b-M9 Pre-1929 PD OCR Guard (all 14 stat cols NULL, year <= 1928, anchored banned-IA URLs, non-null URLs)
+        banned_ia_url_re = (
+            r"archive\.org/(?:details|download|metadata|stream)/"
+            r"(?:"
+            r"(?:in\.ernet\.dli\.2015\.)?(?:460809|412709|249622|418616|317367|503529|239200|233369)"
+            r"|dli\.ernet\.(?:317367|5689|27900)"
+            r"|india\.history\.resource\.87471"
+            r"|germantowncricke00germ"
+            r"|page0009"
+            r"|memoriesetonand01lubbgoog"
+            r"|bim_eighteenth-century_a-complete-list-of-all-t_britcher-samuel_1800"
+            r"|cu31924031254406"
+            r")(?:[/?#]|$)"
+        )
+        cur.execute(
+            """
+            SELECT
+              COUNT(*) AS pd_total,
+              COUNT(*) FILTER (
+                WHERE ps.matches <> 0 OR ps.innings_batted IS NOT NULL OR ps.runs IS NOT NULL
+                   OR ps.highest_score IS NOT NULL OR ps.batting_avg IS NOT NULL
+                   OR ps.strike_rate IS NOT NULL OR ps.fifties IS NOT NULL
+                   OR ps.hundreds IS NOT NULL OR ps.overs_bowled IS NOT NULL
+                   OR ps.wickets IS NOT NULL OR ps.bowling_avg IS NOT NULL
+                   OR ps.economy IS NOT NULL OR ps.five_wickets IS NOT NULL
+                   OR ps.catches IS NOT NULL OR ps.stumpings IS NOT NULL
+                   OR ps.advanced_stats <> '{}'::jsonb
+                   OR cs.coverage_status <> 'roster_only'
+                   OR ps.season_start_year > 1928
+                   OR ps.season_start_year < 1700
+                   OR ps.season_start_year = 1800
+                   OR ps.source_url IS NULL OR ps.source_url = ''
+                   OR cs.source_url IS NULL OR cs.source_url = ''
+                   OR ps.source_url ~* %s
+                   OR cs.source_url ~* %s
+              ) AS pd_bad
+            FROM player_seasons ps
+            JOIN competition_seasons cs ON cs.id = ps.competition_season_id
+            WHERE ps.source_id IN ('internet_archive_pd', 'wikisource_pd')
+            """,
+            (banned_ia_url_re, banned_ia_url_re),
+        )
+        pd_total, pd_bad = cur.fetchone()
+        cur.execute(
+            "SELECT COUNT(*) FROM competition_seasons WHERE source_url ~* %s",
+            (banned_ia_url_re,),
+        )
+        banned_cs_bad = cur.fetchone()[0]
+        print(f"  M9 Pre-1929 PD OCR Guard       : stints={pd_total:,} violations={pd_bad} banned_cs={banned_cs_bad}")
+        if pd_bad != 0 or banned_cs_bad != 0:
+            failures.append(
+                f"Found {pd_bad} PD player_seasons / {banned_cs_bad} competition_seasons violating M9 PD rules "
+                f"(14 NULL stats, <=1928, non-null URLs, non-excluded IA IDs)"
+            )
+
+        # 9.24c M8 Iter 3 wikipedia_lists Age, Career-Span, Date-Bounded List, Cross-Comp, Orphan CS & YW Captain Guards
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN persons p ON p.id = ps.person_id
+            WHERE ps.source_id = 'wikipedia_lists'
+              AND p.birth_date IS NOT NULL
+              AND (
+                ps.season_start_year > EXTRACT(YEAR FROM p.birth_date)::int + 75
+                OR ps.season_start_year < EXTRACT(YEAR FROM p.birth_date)::int + 10
+              )
+            """
+        )
+        wl_age_bad = cur.fetchone()[0]
+        cur.execute(
+            """
+            SELECT p.slug, ps.season_start_year
+            FROM player_seasons ps
+            JOIN persons p ON p.id = ps.person_id
+            WHERE ps.source_id = 'wikipedia_lists'
+              AND p.birth_date IS NOT NULL
+              AND ps.season_start_year > EXTRACT(YEAR FROM p.birth_date)::int + 60
+              AND (p.slug, ps.season_start_year) NOT IN (
+                ('s-barton-f7dd8b46', 2024),        -- genuine Gibraltar W-T20I debutant (b. 1957-05-23, age 67)
+                ('ck-nayudu-cb1f9a9f', 1956),       -- genuine Ranji legend (b. 1895-10-31, UP 1956/57, age 61)
+                ('w-j-wagstaffe-q73085627', 1913),  -- Wikidata P569=+1850-00-00 century-precision placeholder (fl. 1913)
+                ('d-grenier-q5203608', 1912),       -- Wikidata P569=+1850-00-00 century-precision placeholder (fl. 1912)
+                ('samuel-colchin-q7411140', 1774)   -- Wikidata P569=+1713-01-01 year-precision uncle Robert DOB (real fl. 1747-1779)
+              )
+            """
+        )
+        wl_age_gt60_rows = cur.fetchall()
+        wl_age_gt60_bad = len(wl_age_gt60_rows)
+
+        # DOB-independent career-span guard (catches List-of redirect collisions like Cooper/Gradwell & homonyms like Shackle)
+        cur.execute(
+            """
+            SELECT p.slug, MIN(ps.season_start_year), MAX(ps.season_start_year)
+            FROM player_seasons ps
+            JOIN persons p ON p.id = ps.person_id
+            WHERE ps.source_id = 'wikipedia_lists'
+            GROUP BY p.slug
+            HAVING MAX(ps.season_start_year) - MIN(ps.season_start_year) > 45
+            """
+        )
+        wl_span_bad_rows = cur.fetchall()
+        wl_span_bad = len(wl_span_bad_rows)
+
+        # Dynamic bounds check for ALL date-bounded wikipedia_lists URLs ((YYYY–YYYY), (YYYY–present), _to_YYYY)
+        current_year = date.today().year
+        cur.execute(
+            """
+            SELECT ps.source_url, ps.season_start_year
+            FROM player_seasons ps
+            WHERE ps.source_id = 'wikipedia_lists'
+              AND ps.source_url IS NOT NULL
+            """
+        )
+        wl_bounds_bad = 0
+        wl_bounds_examples: list[str] = []
+        for s_url, s_yr in cur.fetchall():
+            if not s_url or s_yr is None:
+                continue
+            title_part = urllib.parse.unquote(s_url.rsplit("/", 1)[-1]).replace("_", " ").strip()
+            if "appearances" in title_part.lower():
+                continue
+            m_span = re.search(r"\((\d{4})\s*[–—\-]\s*(\d{4}|present)\)\s*$", title_part, flags=re.IGNORECASE)
+            if m_span:
+                lo = int(m_span.group(1))
+                hi = current_year if m_span.group(2).lower() == "present" else int(m_span.group(2))
+                if 1700 <= lo <= hi <= current_year and not (lo <= s_yr <= hi):
+                    wl_bounds_bad += 1
+                    if len(wl_bounds_examples) < 5:
+                        wl_bounds_examples.append(f"{title_part}:{s_yr}")
+                continue
+            m_to = re.search(r"\bto\s+(\d{4})\s*$", title_part, flags=re.IGNORECASE)
+            if m_to:
+                hi = int(m_to.group(1))
+                if 1701 <= hi <= current_year and s_yr > hi:
+                    wl_bounds_bad += 1
+                    if len(wl_bounds_examples) < 5:
+                        wl_bounds_examples.append(f"{title_part}:{s_yr}")
+
+        # Broadened cross-competition misroute checks
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN competitions c ON c.id = ps.competition_id
+            WHERE ps.source_id = 'wikipedia_lists'
+              AND (
+                ps.source_url LIKE '%List_of_Indian_Premier_League_captains%'
+                OR ps.source_url LIKE '%List_of_Bangladesh_Premier_League_captains%'
+                OR ps.source_url LIKE '%List_of_Burmese_first-class_cricketers%'
+                OR (ps.source_url LIKE '%List_of_Comilla_Victorians_cricketers%' AND c.slug <> 'bangladesh-premier-league')
+              )
+            """
+        )
+        wl_cross_comp_bad = cur.fetchone()[0]
+
+        # Empty orphan wikipedia_lists competition_seasons rows
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM competition_seasons cs
+            WHERE cs.source_id = 'wikipedia_lists'
+              AND NOT EXISTS (
+                SELECT 1 FROM player_seasons ps
+                WHERE ps.competition_id = cs.competition_id
+                  AND ps.season_label = cs.season_label
+              )
+            """
+        )
+        wl_orphan_cs = cur.fetchone()[0]
+
+        # Youth/Women captain regression guard (Jack Carney senior England & Chandimali Samanthi men's SL-MLT)
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM player_seasons ps
+            JOIN persons p ON p.id = ps.person_id
+            JOIN competitions c ON c.id = ps.competition_id
+            WHERE ps.source_id = 'wikipedia_lists'
+              AND (
+                p.slug = 'jack-carney'
+                OR (p.slug = 'chandimali-samanthi' AND c.slug = 'sri-lanka-major-league-tournament')
+              )
+            """
+        )
+        wl_yw_reg_bad = cur.fetchone()[0]
+
+        # Fast pure-SQL T20I homonym / duplicate conflict check (pre-filtered team_id + gender hash/merge CTE;
+        # fails on same-year exact/wl_alias; reports same-year cs_alias_sym and cross-year/active-span splits as advisory)
+        cur.execute(
+            """
+            WITH cs_agg AS (
+              SELECT ps.person_id, ps.team_id,
+                     MIN(ps.season_start_year) AS cs_debut_yr,
+                     MAX(ps.season_start_year) AS cs_last_yr
+              FROM competition_seasons cs
+              JOIN competitions c ON c.id = cs.competition_id AND c.format = 't20i'
+              JOIN player_seasons ps ON ps.competition_season_id = cs.id
+              WHERE cs.coverage_status = 'full_stats'
+              GROUP BY ps.person_id, ps.team_id
+            ),
+            cs_t20i AS MATERIALIZED (
+              SELECT a.person_id, p.slug, p.normalized_name, p.gender, a.team_id, t.slug AS team_slug,
+                     a.cs_debut_yr, a.cs_last_yr
+              FROM cs_agg a
+              JOIN persons p ON p.id = a.person_id
+              JOIN teams t ON t.id = a.team_id
+            ),
+            wl_t20i AS MATERIALIZED (
+              SELECT ps.person_id, p.slug, p.normalized_name, p.gender, ps.season_start_year, ps.team_id, t.slug AS team_slug
+              FROM competitions c
+              JOIN player_seasons ps ON ps.competition_id = c.id AND ps.source_id = 'wikipedia_lists'
+              JOIN persons p ON p.id = ps.person_id
+              JOIN teams t ON t.id = ps.team_id
+              WHERE c.slug IN ('icc-t20i-caps-archive', 'icc-womens-t20i-caps-archive')
+            ),
+            candidate_pairs AS MATERIALIZED (
+              SELECT wl.person_id AS wl_pid, wl.slug AS wl_slug, wl.normalized_name AS wl_name, wl.season_start_year, wl.team_slug,
+                     cs.person_id AS cs_pid, cs.slug AS cs_slug, cs.normalized_name AS cs_name,
+                     (cs.cs_debut_yr = wl.season_start_year) AS same_debut_yr
+              FROM wl_t20i wl
+              JOIN cs_t20i cs
+                ON cs.team_id = wl.team_id
+               AND cs.gender = wl.gender
+               AND cs.cs_debut_yr - 1 <= wl.season_start_year
+               AND wl.season_start_year <= GREATEST(cs.cs_last_yr, cs.cs_debut_yr + 1)
+               AND cs.person_id <> wl.person_id
+            ),
+            alias_lookup AS (
+              SELECT pa.person_id, pa.normalized_alias
+              FROM person_aliases pa
+              WHERE length(split_part(pa.normalized_alias, ' ', 1)) >= 2
+                AND pa.person_id IN (SELECT wl_pid FROM candidate_pairs UNION SELECT cs_pid FROM candidate_pairs)
+            )
+            SELECT DISTINCT cp.wl_slug, cp.season_start_year, cp.team_slug, cp.cs_slug, cp.same_debut_yr,
+                   CASE
+                     WHEN cp.wl_name = cp.cs_name THEN 'exact'
+                     WHEN EXISTS (SELECT 1 FROM alias_lookup a WHERE a.person_id = cp.wl_pid AND a.normalized_alias = cp.cs_name) THEN 'wl_alias'
+                     ELSE 'cs_alias_sym'
+                   END AS kind
+            FROM candidate_pairs cp
+            WHERE cp.wl_name = cp.cs_name
+               OR EXISTS (SELECT 1 FROM alias_lookup a WHERE a.person_id = cp.wl_pid AND a.normalized_alias = cp.cs_name)
+               OR EXISTS (SELECT 1 FROM alias_lookup a WHERE a.person_id = cp.cs_pid AND a.normalized_alias = cp.wl_name)
+            """
+        )
+        wl_t20i_all_hits = cur.fetchall()
+        wl_t20i_homonym_rows = [r[:4] for r in wl_t20i_all_hits if r[4] and r[5] in ("exact", "wl_alias")]
+        wl_t20i_sym_adv_rows = [r[:4] for r in wl_t20i_all_hits if r[4] and r[5] == "cs_alias_sym"]
+        wl_t20i_active_span_adv_rows = [(r[0], r[1], r[2], r[3], r[5]) for r in wl_t20i_all_hits if not r[4]]
+        wl_t20i_homonym_bad = len(wl_t20i_homonym_rows)
+
+        # Explicit M8 Iter 4/5/6 regression guards (3 dab= homonyms, 4 hijacks, 4 age 57-65 wrong entities,
+        # 4 chal2 rows, 4 M8 Iter 5 bullet-efn/upstream-homonym rows, 4 Iter 6 HTML-comment/XI-link rows,
+        # 36 AUS vice-captain rows, and 5 prose leaks)
+        cur.execute(
+            """
+            SELECT p.slug, c.slug, t.slug, ps.season_label, ps.source_id
+            FROM player_seasons ps
+            JOIN persons p ON p.id = ps.person_id
+            JOIN competitions c ON c.id = ps.competition_id
+            JOIN teams t ON t.id = ps.team_id
+            WHERE (
+              ps.source_id = 'wikipedia_lists'
+              AND (p.slug, c.slug, t.slug, ps.season_label) IN (
+                -- 3 dab= T20I homonyms
+                ('imran-khan-158066a2',       'icc-t20i-caps-archive',              'pakistan',                       '2015'),
+                ('ramiz-raja-832a4c23',       'icc-t20i-caps-archive',              'pakistan',                       '2011'),
+                ('shahadat-hossain-090f9211', 'icc-t20i-caps-archive',              'bangladesh',                     '2023'),
+                -- 4 Notes/Team-column hijacks
+                ('asif-iqbal-79ef7d54',       'national-counties-championship',     'kent-cricket-board',             '1999'),
+                ('nayyar-hussain-q17306043',  'pakistan-first-class-domestic',      'pakistan-air-force',             '1970'),
+                ('tom-faulkner-q7815760',     'english-university-and-mcc-cricket', 'english-xi-historical',          '1749'),
+                ('thomas-white-q7795050',     'english-university-and-mcc-cricket', 'english-xi-historical',          '1761'),
+                -- 4 age 57-65 wrong-entity rows
+                ('walter-hughes-q39071040',   'english-university-and-mcc-cricket', 'oxford-university-cricket-club', '1947'),
+                ('arthur-sellers-q4800255',   'english-university-and-mcc-cricket', 'gentlemen',                      '1934'),
+                ('mh-mankad-a3f4eb7d',        'ranji-trophy',                       'mumbai',                         '1975'),
+                ('nn-menon-d7867306',         'ranji-trophy',                       'madhya-pradesh',                 '2003'),
+                -- 4 chal2 bogus rows
+                ('debopratim-halder',         'ranji-trophy',                       'bengal',                         '2002'),
+                ('l-amarnath-2aa020d3',       'ranji-trophy',                       'india-national',                 '1936'),
+                ('rj-crisp-8343738d',         'county-championship',                'worcestershire',                 '1928'),
+                ('william-ayling-q8004731',   'county-championship',                'sussex-cricketers-to-1838',      '1825'),
+                -- 4 M8 Iter 5 bullet-line {{efn}} hijacks & upstream homonym row
+                ('stephen-lynch-q7609835',    'plunket-shield',                     'auckland',                       '2001'),
+                ('sam-meston-q15999492',      'county-championship',                'essex',                          '1926'),
+                ('dale-womersley-q105422051', 'county-championship',                'essex',                          '1910'),
+                ('nicholas-meadows-q100906749','english-university-and-mcc-cricket','oxford-university-cricket-club', '2010'),
+                -- 4 M8 Iter 6 HTML-comment & 's XI team-link hijack rows
+                ('sanjeewa-silva-q7418532',                     'plunket-shield',                     'central-districts',     '2000'),
+                ('sanjeewa-silva-q7418532',                     'plunket-shield',                     'auckland',              '2001'),
+                ('lord-frederick-beauclerk-q3524858',           'english-university-and-mcc-cricket', 'english-xi-historical', '1802'),
+                ('charles-lennox-4th-duke-of-richmond-q335394', 'english-university-and-mcc-cricket', 'english-xi-historical', '1795')
+              )
+            )
+            OR (
+              ps.source_id = 'wikipedia_lists'
+              AND c.slug = 'sheffield-shield'
+              AND t.slug = 'australia-national'
+              AND ps.source_url = 'https://en.wikipedia.org/wiki/List_of_Australia_national_cricket_captains'
+              AND (p.slug, ps.season_label) IN (
+                ('wm-woodfull-e9002f0d','1928'),('vy-richardson-025e7fdf','1932'),('dg-bradman-73d630e7','1934'),
+                ('sj-mccabe-b63e7d67','1934'),('al-hassett-668d33d5','1946'),('ar-morris-fa1bc15e','1949'),
+                ('r-benaud-8f85a32b','1954'),('kr-miller-22cb756c','1955'),('rn-harvey-ef48b426','1957'),
+                ('bc-booth-13da3a31','1964'),('wm-lawry-f35ece69','1966'),('im-chappell-c65b6fe3','1969'),
+                ('ir-redpath-084e749c','1972'),('kr-stackpole-872ff7c8','1972'),('dw-hookes-c558317d','1976'),
+                ('cs-serjeant-6f7f153b','1977'),('rw-marsh-8188e525','1977'),('gj-cosier-c54a4255','1978'),
+                ('ja-maclean-8b6e2225','1978'),('jr-thomson-bba16a97','1978'),('amj-hilditch-6093e54d','1979'),
+                ('ar-border-9a17b338','1982'),('rm-hogg-c77ae77d','1984'),('dw-hookes-c558317d','1985'),
+                ('gm-wood-e53facfd','1985'),('dc-boon-e79a1fe3','1986'),('me-waugh-bac437e4','1999'),
+                ('rt-ponting-7d415ea5','2000'),('ml-hayden-d8699ab7','2004'),('mek-hussey-48fd7349','2008'),
+                ('bj-haddin-b0c772ee','2013'),('mr-marsh-3d8feaf8','2018'),('at-carey-69d03465','2022'),
+                ('im-chappell-c65b6fe3','1971'),('sk-warne-bb18be76','1999'),('steve-smith','2023')
+              )
+            )
+            OR (
+              ps.source_id = 'wikipedia'
+              AND (p.slug, c.slug, t.slug, ps.season_label) IN (
+                ('imran-khan-158066a2',   'english-university-and-mcc-cricket', 'british-universities-cricket-team', '2018'),
+                ('ramiz-raja-832a4c23',   'pakistan-first-class-domestic',      'islamabad-cricket-team',            '2021'),
+                ('rj-crisp-8343738d',     'csa-4-day-series',                   'western-province',                  '1994'),
+                ('l-amarnath-2aa020d3',   'ranji-trophy',                       'gujarat',                           '2000'),
+                ('edward-bligh-q5341919', 'english-university-and-mcc-cricket', 'marylebone-cricket-club',           '1840')
+              )
+            )
+            """
+        )
+        wl_iter4_reg_rows = cur.fetchall()
+        wl_iter4_reg_bad = len(wl_iter4_reg_rows)
+
+        # Opt-in .raw_cache Track A wikitext scan (--check-raw-cache; default OFF to keep CI/E2E <10s)
+        raw_cache_dir = Path(os.environ.get("CRICKET_CACHE_DIR") or (Path(__file__).resolve().parent.parent / ".raw_cache"))
+        wl_cache_dab_bad: list[tuple] = []
+        wl_cache_hijack_bad: list[tuple] = []
+        wl_cache_bullet_hijack_bad: list[tuple] = []
+        wl_cache_non_person_bad: list[tuple] = []
+        wl_cache_born_link_adv: list[tuple] = []
+        if not args.check_raw_cache:
+            wl_cache_status = "skipped (pass --check-raw-cache)"
+        elif not raw_cache_dir.is_dir():
+            wl_cache_status = "skipped (no .raw_cache)"
+        else:
+            import gzip
+            from cricket_scrapers.adapters import wikipedia_lists as _wl
+
+            _xi_club_audit_re = re.compile(r"(?:^|\s|['’])xi(?=$|\s)|\bclub\b", re.IGNORECASE)
+            rev_pages: dict[str, str] = {}
+            pp_resolved: dict[str, str] = {}
+            for mp in sorted(raw_cache_dir.glob("*.meta.json")):
+                try:
+                    raw_meta = mp.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    continue
+                if '"wlists:' not in raw_meta:
+                    continue
+                try:
+                    meta = json.loads(raw_meta)
+                except Exception:
+                    continue
+                m_url = str(meta.get("url") or "")
+                m_file = str(meta.get("file") or "")
+                if not m_file or not (m_url.startswith("wlists:rev:") or m_url.startswith("wlists:pp:")):
+                    continue
+                gz_path = raw_cache_dir / m_file
+                if not gz_path.is_file():
+                    continue
+                try:
+                    with gzip.open(gz_path, "rt", encoding="utf-8") as fh:
+                        payload = json.load(fh)
+                except Exception:
+                    continue
+                q = payload.get("query") or {}
+                if m_url.startswith("wlists:rev:"):
+                    for pg in (q.get("pages") or {}).values():
+                        title = str(pg.get("title") or "").strip()
+                        revs = pg.get("revisions") or []
+                        if title and revs:
+                            txt = ((revs[0].get("slots") or {}).get("main") or {}).get("*") or ""
+                            if txt and (title not in rev_pages or len(txt) > len(rev_pages[title])):
+                                rev_pages[title] = txt
+                else:
+                    norm_map = {n["from"]: n["to"] for n in (q.get("normalized") or []) if "from" in n and "to" in n}
+                    redir_map = {r["from"]: r["to"] for r in (q.get("redirects") or []) if "from" in r and "to" in r}
+                    page_by_title = {
+                        str(pg.get("title") or "").strip(): pg
+                        for pg in (q.get("pages") or {}).values()
+                        if str(pg.get("title") or "").strip()
+                    }
+                    # Resolve every redirect source and direct page title to QID (skipping disambig & List of)
+                    for title, pg in page_by_title.items():
+                        if "missing" in pg or title.lower().startswith("list of "):
+                            continue
+                        pp_d = pg.get("pageprops") or {}
+                        if "disambiguation" in pp_d:
+                            continue
+                        qid = str(pp_d.get("wikibase_item") or "").strip().upper()
+                        if re.fullmatch(r"Q\d+", qid):
+                            pp_resolved[title] = qid
+                    for raw_k in list(norm_map.keys()) + list(redir_map.keys()):
+                        cur_t = norm_map.get(raw_k, raw_k)
+                        for _ in range(4):
+                            if cur_t in redir_map:
+                                cur_t = redir_map[cur_t]
+                            else:
+                                break
+                        if cur_t.lower().startswith("list of "):
+                            continue
+                        pg = page_by_title.get(cur_t)
+                        if pg is None or "missing" in pg:
+                            continue
+                        pp_d = pg.get("pageprops") or {}
+                        if "disambiguation" in pp_d:
+                            continue
+                        qid = str(pp_d.get("wikibase_item") or "").strip().upper()
+                        if re.fullmatch(r"Q\d+", qid):
+                            pp_resolved[raw_k] = qid
+
+            cur.execute(
+                """
+                SELECT ps.source_url, ei.external_id, ps.season_start_year,
+                       p.slug, EXTRACT(YEAR FROM p.birth_date)::int
+                FROM player_seasons ps
+                JOIN persons p ON p.id = ps.person_id
+                JOIN person_external_ids ei ON ei.person_id = p.id AND ei.source_id = 'wikidata'
+                WHERE ps.source_id = 'wikipedia_lists'
+                  AND ps.source_url IS NOT NULL
+                """
+            )
+            db_wl_by_key: dict[tuple[str, int, str], list[tuple[str, int | None]]] = {}
+            for s_url, qid, s_yr, slug, byr in cur.fetchall():
+                if s_url and s_yr is not None and qid:
+                    db_wl_by_key.setdefault((s_url, int(s_yr), qid.upper()), []).append((slug, byr))
+
+            born_link_seen: set[tuple[str, str, int, str]] = set()
+            born_title_re = re.compile(r"\((?:[^()]*,\s*)?(?:born|b\.)\s*(?:c\.?\s*)?(\d{4})\)", re.IGNORECASE)
+            tpl_strip_prefixes = _wl._CITATION_TEMPLATE_PREFIXES + _wl._FLAG_VARIANT_TEMPLATE_PREFIXES
+
+            def _clean_text(raw_text: str) -> str:
+                s = _wl._strip_html_comments(raw_text)
+                s = _wl._PAIRED_OR_SELF_REF_RE.sub(" ", s)
+                s = _wl._UNPAIRED_REF_RE.sub(" ", s)
+                s = _wl._strip_balanced_templates(s, tpl_strip_prefixes)
+                s = _wl._strip_media_links(s)
+                return _wl._strip_unclosed_template_tails(s, tpl_strip_prefixes)
+
+            def _first_candidate(text: str) -> tuple[str | None, str | None]:
+                sm = _wl._SORTNAME_RE.search(text)
+                if sm:
+                    psn = _wl._parse_sortname_match(sm)
+                    if psn and psn[0] is not None and _wl.is_candidate_player_link(psn[0]):
+                        return (psn[0], psn[1])
+                    return (None, None)
+                lm = _wl._WIKILINK_RE.search(text)
+                if lm:
+                    lt = lm.group(1).strip()
+                    ld = _wl._DISAMBIG_PARENS_RE.sub("", (lm.group(2) or lt).strip()).strip()
+                    if _wl.is_candidate_player_link(lt):
+                        return (lt, ld)
+                return (None, None)
+
+            for title, raw_wt in rev_pages.items():
+                spec = _wl.classify_list_page_team(title)
+                if spec is None:
+                    continue
+                list_url = f"https://en.wikipedia.org/wiki/{urllib.parse.quote(title.replace(' ', '_'))}"
+                # Keep HTML comments intact here so raw_tgt vs _clean_text(line) catches comment-hijack bullets
+                wt = _wl._strip_ignored_sections(raw_wt, title, spec)
+                is_t20i = spec.competition_slug in (
+                    _wl.T20I_CAPS_ARCHIVE_COMP_META[0],
+                    _wl.WOMENS_T20I_CAPS_ARCHIVE_COMP_META[0],
+                )
+                min_yr = 2004 if is_t20i else 1701
+                bounds = _wl._extract_list_year_bounds(title)
+                parsed_valid_qids_by_yr: dict[int, set[str]] = {}
+                parsed_emissions: set[tuple[str | None, str, int]] = set()
+                for pr in _wl.parse_list_wikitext(title, raw_wt, spec, is_track_a=True):
+                    if (pr.wiki_target and "<!--" in pr.wiki_target) or "<!--" in pr.display_name:
+                        wl_cache_bullet_hijack_bad.append(("comment", title, pr.start_year, pr.wiki_target, pr.display_name))
+                    if pr.wiki_target and "(cricketer" not in pr.wiki_target.lower() and _xi_club_audit_re.search(pr.wiki_target):
+                        wl_cache_non_person_bad.append((title, pr.start_year, pr.wiki_target, pr.display_name))
+                    if pr.start_year is not None:
+                        parsed_emissions.add((pr.wiki_target, pr.display_name, pr.start_year))
+                        if pr.wiki_target and pr.wiki_target in pp_resolved:
+                            parsed_valid_qids_by_yr.setdefault(pr.start_year, set()).add(pp_resolved[pr.wiki_target])
+
+                # 1) Row-level dab=...born YYYY birth-year consistency (decoupled from _wl._parse_sortname_match)
+                # 2) Advisory (non-failing) check for direct [[Title (cricketer, born YYYY)]] links vs DB birth_date
+                # 3) Bullet-line comment/citation/ref/media/flag hijack check & wikitable non-player-cell hijack check
+                def _check_dab_and_born_link(text: str, s_yr: int) -> None:
+                    sm = _wl._SORTNAME_RE.search(text)
+                    if sm:
+                        raw_sn = sm.group(0)
+                        sn_parts = _wl._split_sortname_parts_top_level(raw_sn[2:-2])
+                        pos_args: list[str] = []
+                        named_args: dict[str, str] = {}
+                        for raw_part in sn_parts[1:]:
+                            eq_idx = -1
+                            bd = kd = 0
+                            for idx_c, ch in enumerate(raw_part):
+                                two = raw_part[idx_c : idx_c + 2]
+                                if two == "{{":
+                                    bd += 1
+                                elif two == "}}":
+                                    bd = max(0, bd - 1)
+                                elif two == "[[":
+                                    kd += 1
+                                elif two == "]]":
+                                    kd = max(0, kd - 1)
+                                elif ch == "=" and bd == 0 and kd == 0:
+                                    eq_idx = idx_c
+                                    break
+                            if eq_idx != -1:
+                                named_args[raw_part[:eq_idx].strip().lower()] = raw_part[eq_idx + 1 :].strip()
+                            else:
+                                pos_args.append(raw_part.strip())
+                        nolink_val = named_args.get("nolink", "").strip().lower()
+                        if nolink_val not in ("", "0", "no", "false"):
+                            return
+                        first_sn = (pos_args[0] if len(pos_args) >= 1 and pos_args[0] else "") or named_args.get("1", "") or named_args.get("first", "")
+                        last_sn = (pos_args[1] if len(pos_args) >= 2 and pos_args[1] else "") or named_args.get("2", "") or named_args.get("last", "")
+                        disp_sn = f"{first_sn} {last_sn}".strip() if first_sn else last_sn
+                        dab_val = named_args.get("dab", "").strip()
+                        explicit_tgt = (pos_args[2] if len(pos_args) >= 3 and pos_args[2] else "") or named_args.get("3", "") or named_args.get("link", "")
+                        if (first_sn + last_sn + dab_val) == "-":
+                            return
+                        raw_target = explicit_tgt or (f"{disp_sn} ({dab_val})" if (disp_sn and dab_val) else "")
+                        if not raw_target:
+                            return
+                        m_byr = re.search(r"\b(?:born|b\.)\s*(?:c\.?\s*)?(\d{4})\b", raw_target, flags=re.IGNORECASE)
+                        if not m_byr:
+                            return
+                        dab_yr = int(m_byr.group(1))
+                        check_targets = {raw_target}
+                        if disp_sn and disp_sn != raw_target:
+                            check_targets.add(disp_sn)
+                        if dab_val and disp_sn:
+                            check_targets.add(f"{disp_sn} ({dab_val})")
+                        seen_bad: set[tuple[str, int, str]] = set()
+                        for tgt in check_targets:
+                            qid = pp_resolved.get(tgt)
+                            if not qid:
+                                continue
+                            for slug, db_byr in db_wl_by_key.get((list_url, s_yr, qid), []):
+                                if db_byr is not None and abs(db_byr - dab_yr) >= 2:
+                                    key = (slug, s_yr, qid)
+                                    if key not in seen_bad:
+                                        seen_bad.add(key)
+                                        wl_cache_dab_bad.append((title, slug, s_yr, dab_yr, db_byr, qid))
+                        return
+                    lm = _wl._WIKILINK_RE.search(text)
+                    if lm:
+                        lt = lm.group(1).strip()
+                        if not _wl.is_candidate_player_link(lt):
+                            return
+                        m_lbyr = born_title_re.search(lt)
+                        if not m_lbyr:
+                            return
+                        link_yr = int(m_lbyr.group(1))
+                        qid = pp_resolved.get(lt)
+                        if not qid:
+                            return
+                        for slug, db_byr in db_wl_by_key.get((list_url, s_yr, qid), []):
+                            if db_byr is not None and abs(db_byr - link_yr) >= 2:
+                                bkey = (title, slug, s_yr, qid)
+                                if bkey not in born_link_seen:
+                                    born_link_seen.add(bkey)
+                                    wl_cache_born_link_adv.append((title, slug, s_yr, link_yr, db_byr, qid))
+
+                for line in re.findall(r"^\*\s*(.+)$", wt, re.M):
+                    if "{{cite " in line.lower() or "{{citation" in line.lower():
+                        continue
+                    s_yr, _ = _wl._parse_year_span(line, min_year=min_yr)
+                    if s_yr is None or (bounds and not (bounds[0] <= s_yr <= bounds[1])):
+                        continue
+                    line_clean = _clean_text(line)
+                    _check_dab_and_born_link(line_clean, s_yr)
+                    raw_tgt, raw_disp = _first_candidate(line)
+                    clean_tgt, _clean_disp = _first_candidate(line_clean)
+                    if raw_tgt is not None and raw_tgt != clean_tgt:
+                        if raw_disp is not None and (raw_tgt, raw_disp, s_yr) in parsed_emissions:
+                            wl_cache_bullet_hijack_bad.append(("parser", title, s_yr, raw_tgt, raw_disp))
+                        lqid = pp_resolved.get(raw_tgt)
+                        if lqid and lqid not in parsed_valid_qids_by_yr.get(s_yr, set()):
+                            hits = db_wl_by_key.get((list_url, s_yr, lqid))
+                            if hits:
+                                wl_cache_bullet_hijack_bad.append(("db", title, s_yr, raw_tgt, lqid, hits[0][0]))
+
+                for tb in re.split(r"(?m)^\{\|", wt)[1:]:
+                    tbody = tb.split("\n|}", 1)[0]
+                    player_col_idx: int | None = None
+                    header_rowspans: dict[int, int] = {}
+                    seen_data = False
+                    for chunk in re.split(r"\n\|-[^\n]*\n", tbody):
+                        if _wl._is_header_only_chunk(chunk):
+                            if seen_data:
+                                header_rowspans = {}
+                                seen_data = False
+                            dcol, header_rowspans = _wl._detect_player_column_index_with_rowspans(chunk, header_rowspans)
+                            if dcol is not None:
+                                player_col_idx = dcol
+                            continue
+                        seen_data = True
+                        s_yr, _ = _wl._parse_year_span(chunk, min_year=min_yr)
+                        if s_yr is None or (bounds and not (bounds[0] <= s_yr <= bounds[1])):
+                            continue
+                        cells = _wl._split_wikitable_row_cells(chunk)
+                        first_body = _wl._parse_cell_span_and_body(cells[0])[2] if cells else ""
+                        # Mirror wikipedia_lists.py column selection (do not hardcode col 1 for T20I)
+                        if is_t20i:
+                            if player_col_idx is not None:
+                                target_col: int | None = player_col_idx
+                            elif cells and _wl._SORTNAME_RE.search(first_body):
+                                target_col = 0
+                            elif cells and re.fullmatch(r"\d{1,4}", re.sub(r"[^0-9]", "", first_body)):
+                                target_col = 1
+                            else:
+                                target_col = 1
+                        else:
+                            target_col = player_col_idx
+                            if target_col is None and cells and _wl._SORTNAME_RE.search(first_body):
+                                target_col = 0
+                        if target_col is None:
+                            continue
+                        pcell = _wl._cell_at_logical_col(cells, target_col)
+                        if pcell is None:
+                            continue
+                        _cs, _rs, pbody = _wl._parse_cell_span_and_body(pcell)
+                        pclean = _clean_text(pbody)
+                        _check_dab_and_born_link(pclean, s_yr)
+                        # Check if player cell is unlinked (no linked sortname, no candidate wikilink)
+                        p_sm = _wl._SORTNAME_RE.search(pclean)
+                        has_player_link = False
+                        if p_sm:
+                            psn = _wl._parse_sortname_match(p_sm)
+                            if psn and psn[0] is not None and _wl.is_candidate_player_link(psn[0]):
+                                has_player_link = True
+                        else:
+                            for lm in _wl._WIKILINK_RE.finditer(pclean):
+                                if _wl.is_candidate_player_link(lm.group(1).strip()):
+                                    has_player_link = True
+                                    break
+                        if not has_player_link:
+                            # Confirm no non-player cell link leaked into live DB for this (list_url, s_yr)
+                            for cell in cells:
+                                if cell is pcell:
+                                    continue
+                                _ccs, _crs, cbody = _wl._parse_cell_span_and_body(cell)
+                                cclean = _clean_text(cbody)
+                                for lm in _wl._WIKILINK_RE.finditer(cclean):
+                                    lt = lm.group(1).strip()
+                                    if not _wl.is_candidate_player_link(lt):
+                                        continue
+                                    lqid = pp_resolved.get(lt)
+                                    if not lqid or lqid in parsed_valid_qids_by_yr.get(s_yr, set()):
+                                        continue
+                                    hits = db_wl_by_key.get((list_url, s_yr, lqid))
+                                    if hits:
+                                        wl_cache_hijack_bad.append((title, s_yr, lt, lqid, hits[0][0]))
+
+            wl_cache_status = (
+                f"dab_bad={len(wl_cache_dab_bad)} hijack_bad={len(wl_cache_hijack_bad)} "
+                f"bullet_hijack_bad={len(wl_cache_bullet_hijack_bad)} "
+                f"non_person_bad={len(wl_cache_non_person_bad)} born_link_adv={len(wl_cache_born_link_adv)}"
+            )
+
+        print(
+            f"  M8 wikipedia_lists Hygiene     : age_bad={wl_age_bad} age_gt60_bad={wl_age_gt60_bad} "
+            f"span_gt45={wl_span_bad} bounds_bad={wl_bounds_bad} cross_comp_bad={wl_cross_comp_bad} "
+            f"orphan_cs={wl_orphan_cs} yw_reg_bad={wl_yw_reg_bad} t20i_homonym_bad={wl_t20i_homonym_bad} "
+            f"t20i_sym_split_adv={len(wl_t20i_sym_adv_rows)} t20i_active_span_adv={len(wl_t20i_active_span_adv_rows)} "
+            f"iter4_reg_bad={wl_iter4_reg_bad} cache=({wl_cache_status})"
+        )
+        if wl_t20i_sym_adv_rows:
+            print(f"    [advisory] T20I symmetric alias splits (deferred M9/M10 merges): {wl_t20i_sym_adv_rows[:5]}")
+        if wl_t20i_active_span_adv_rows:
+            print(f"    [advisory] T20I cross-year/active-span splits (deferred M9/M10 merges): {wl_t20i_active_span_adv_rows[:10]}")
+        if wl_cache_born_link_adv:
+            print(f"    [advisory] [[Title (born YYYY)]] vs DB birth_date (>=2y): {wl_cache_born_link_adv[:10]}")
+        if wl_age_bad != 0:
+            failures.append(
+                f"Found {wl_age_bad} wikipedia_lists stints outside [birth_year+10, birth_year+75]"
+            )
+        if wl_age_gt60_bad != 0:
+            failures.append(
+                f"Found {wl_age_gt60_bad} non-allowlisted wikipedia_lists stints > birth_year+60: {wl_age_gt60_rows[:5]}"
+            )
+        if wl_span_bad != 0:
+            failures.append(
+                f"Found {wl_span_bad} wikipedia_lists careers spanning > 45 years: {wl_span_bad_rows[:5]}"
+            )
+        if wl_bounds_bad != 0:
+            failures.append(
+                f"Found {wl_bounds_bad} wikipedia_lists stints outside dynamic list-title date bounds: {wl_bounds_examples}"
+            )
+        if wl_cross_comp_bad != 0:
+            failures.append(
+                f"Found {wl_cross_comp_bad} cross-competition misrouted wikipedia_lists stints (IPL/BPL captains, Burmese, Comilla outside BPL)"
+            )
+        if wl_orphan_cs != 0:
+            failures.append(
+                f"Found {wl_orphan_cs} empty orphan wikipedia_lists competition_seasons rows with 0 player_seasons"
+            )
+        if wl_yw_reg_bad != 0:
+            failures.append(
+                f"Found {wl_yw_reg_bad} Youth/Women captain leak regression rows (jack-carney / chandimali-samanthi)"
+            )
+        if wl_t20i_homonym_bad != 0:
+            failures.append(
+                f"Found {wl_t20i_homonym_bad} T20I homonym/duplicate conflict rows vs full_stats: {wl_t20i_homonym_rows[:5]}"
+            )
+        if wl_iter4_reg_bad != 0:
+            failures.append(
+                f"Found {wl_iter4_reg_bad} M8 Iter 4/5/6 regression rows (dab=/hijack/bullet-efn/comment/xi/age/chal2/AUS-VC/prose): {wl_iter4_reg_rows[:5]}"
+            )
+        if wl_cache_dab_bad:
+            failures.append(
+                f"Found {len(wl_cache_dab_bad)} row-level dab= birth-year mismatches in .raw_cache: {wl_cache_dab_bad[:5]}"
+            )
+        if wl_cache_hijack_bad:
+            failures.append(
+                f"Found {len(wl_cache_hijack_bad)} unlinked-player-cell Notes-hijack DB rows in .raw_cache: {wl_cache_hijack_bad[:5]}"
+            )
+        if wl_cache_bullet_hijack_bad:
+            failures.append(
+                f"Found {len(wl_cache_bullet_hijack_bad)} bullet-line comment/citation/ref/media/flag hijack hits in .raw_cache: {wl_cache_bullet_hijack_bad[:5]}"
+            )
+        if wl_cache_non_person_bad:
+            failures.append(
+                f"Found {len(wl_cache_non_person_bad)} Track A emitted XI/club non-person links in .raw_cache: {wl_cache_non_person_bad[:5]}"
             )
 
         # 9.25 M4 Zero Nationality & Gender Regressions
@@ -1934,13 +2696,16 @@ def main() -> int:
             """
         )
         u19_gender_mismatch = cur.fetchone()[0]
+        unknown_nat_pct = 100.0 * bio_stats["unknown_nationality"] / max(totals["persons"], 1)
         print(
-            f"  M4 Regression Guard            : unknown_nat={bio_stats['unknown_nationality']:,} (<=9,326) "
+            f"  M4 Regression Guard            : unknown_nat={bio_stats['unknown_nationality']:,} ({unknown_nat_pct:.1f}%, <=15.0%) "
             f"women={totals['women']:,} (>=4,661) u19_gender_mismatch={u19_gender_mismatch} "
             f"bad_m4_nats={bad_m4_nats} vandrau_nat={vandrau_row[0] if vandrau_row else None!r}"
         )
-        if bio_stats["unknown_nationality"] > 9326:
-            failures.append(f"M4 unknown_nationality regressed above M3 baseline: {bio_stats['unknown_nationality']} > 9,326")
+        if unknown_nat_pct > 15.0:
+            failures.append(
+                f"M4 unknown_nationality rate regressed above 15.0%: {bio_stats['unknown_nationality']:,}/{totals['persons']:,} ({unknown_nat_pct:.1f}%)"
+            )
         # 4,661 = M3 baseline (4,662) minus 1 male U19 cricketer (sameera-de-zoysa-q24006189) corrected from Wikidata P21 typo
         if totals["women"] < 4661:
             failures.append(f"M4 women count regressed below corrected baseline: {totals['women']} < 4,661")

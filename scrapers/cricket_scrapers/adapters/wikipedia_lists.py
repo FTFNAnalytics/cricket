@@ -15,7 +15,7 @@ Identity resolution is strictly deterministic:
      Newly discovered QIDs are also merged into `.raw_cache/wikidata_enwiki_sitelinks.json`
      so `wikipedia-infobox` harvests their full career totals and roles.
   2. Redlinked and unlinked dated historical cricketers on official Track A team lists
-     (`1801 <= year <= 2026`) pass strict human-name validation and era-aware homonym checks
+     (`1801 <= year <= current year`) pass strict human-name validation and era-aware homonym checks
      (never silently merging homonyms), receive deterministic `wikipedia_lists` external IDs,
      and are stored with explicit `coverage_status='roster_only'` (`matches=0`) stints.
 
@@ -87,6 +87,10 @@ SQUAD_SEARCH_QUERIES: tuple[str, ...] = (
     'intitle:"players draft" cricket',
     'intitle:"List of" "Cricket Club" players',
     'intitle:"List of" "Cricket Board" "List A players"',
+    'intitle:"List of" "List A players"',
+    'intitle:"List of" "MCCU" players',
+    'intitle:"List of" "Leeds/Bradford MCCU"',
+    'intitle:"List of" "Sialkot" cricketers',
 )
 
 EXCLUDED_LIST_TITLE_TOKENS: tuple[str, ...] = (
@@ -129,7 +133,91 @@ EXCLUDED_LIST_TITLE_TOKENS: tuple[str, ...] = (
     "wisden",
     "dual international",
     "who played for two",
+    "f.c.",
+    "a.f.c.",
+    "r.f.c.",
+    "footballer",
+    "australian rules",
+    "rugby",
+    "museum",
+    "people from",
+    "british pakistanis",
+    "british muslims",
+    "personnel changes",
+    "auctions and personnel",
+    "alumni",
+    "university people",
+    "college people",
+    "kent people",
+    "cambridge people",
+    "oxford people",
+    "president of",
+    "presidents of",
 )
+
+_TRACK_A_CRICKET_KEYWORDS: tuple[str, ...] = (
+    "cricketer",
+    "cricket club player",
+    "cricket club captains",
+    "cricket team captains",
+    "cricket team players",
+    "cricket squad",
+    "cricket captains",
+    "indian premier league captains",
+    "bangladesh premier league captains",
+    "test captains",
+    "odi captains",
+    "t20i captains",
+    "first-class",
+    "list a",
+    "twenty20",
+    "ucce",
+    "mccu",
+)
+
+_EXCLUDED_LIST_TITLE_RE = re.compile(
+    r"(?:\b(?:a\.?\s*f\.?\s*c\.?|r\.?\s*f\.?\s*c\.?|f\.?\s*c\.?)(?=\b|\s|$|[.)])|\bsoccer\b|\bhockey\b|\bfootball\b|\bnetball\b|\bbaseball\b|\band\s+football\b|\bmuseums?\b|\bpeople from\b|\bpersonnel changes\b|\bauctions and personnel\b|\baustralian rules\b|\bbritish pakistanis\b|\bbritish muslims\b|\balumni\b|\buniversity of .+ people\b|\bpresidents? of\b|\bcoach(?:es)?\b|\b(?:selector|manager|physiotherapist|doctor|owner|referee|director|treasurer|administrator|journalist|broadcaster|writer|patron|analyst|trainer)s?\b|\bsecretar(?:y|ies)\b|\bpresidents?\b(?!['’]s?\s+xi\b)|\b(?:chairm[ae]n|committee|auctions?|personnel|collectors|olympic athletes)\b|\b(?:athletes|players)\s+and\s+cricketers\b|(?<!international\s)\bcricketers\s+from\b|\bcricketers\s+(?:born\s+in|who\s+played)\b)",
+    re.IGNORECASE,
+)
+
+_CRICKET_WC_SQUAD_ALLOW_RE = re.compile(
+    r"\b(?:cricket\s+world\s+cup|t20\s+world\s+cup|world\s+twenty20|under-19\s+(?:men'?s?\s+|women'?s?\s+)?(?:cricket\s+|t20\s+)?world\s+cup|u19\s+(?:cricket\s+|t20\s+)?world\s+cup)\s+squads\b",
+    re.IGNORECASE,
+)
+_CRICKET_WC_SQUAD_REJECT_RE = re.compile(
+    r"\b(?:football|rugby|hockey|blind|history\s+of|at\s+the|qualifier|qualifiers|warm-?up)\b",
+    re.IGNORECASE,
+)
+
+_NON_PERSON_CLUB_ABBR_RE = re.compile(
+    r"(?:"
+    r"(?:^|[\s(])(?:a\.?f\.?c\.?|r\.?f\.?c\.?)(?=$|[\s),.\-])"
+    r"|(?:^|[\s(])(?:a\.?\s*f\.?\s*c\.?|r\.?\s*f\.?\s*c\.?|f\.?\s*c\.?)\s*$"
+    r"|(?:^|[\s(])(?:a\.?f\.?c\.?|r\.?f\.?c\.?|f\.?c\.?)-"
+    r"|(?:^|[\s(])(?:a\.f\.c\.|r\.f\.c\.|f\.c\.)[a-zÀ-ÿ]"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_cricket_world_cup_squad_title(title: str) -> bool:
+    t = title or ""
+    return bool(_CRICKET_WC_SQUAD_ALLOW_RE.search(t)) and not bool(_CRICKET_WC_SQUAD_REJECT_RE.search(t))
+
+
+def _is_excluded_list_title(title: str) -> bool:
+    raw = title or ""
+    low = raw.lower()
+    allow_wc_squad = _is_cricket_world_cup_squad_title(raw)
+    if any(bad in low for bad in EXCLUDED_LIST_TITLE_TOKENS if not (bad == "world cup" and allow_wc_squad)):
+        return True
+    return bool(_EXCLUDED_LIST_TITLE_RE.search(raw))
+
+
+def _is_cricket_list_title(title: str) -> bool:
+    low = (title or "").lower()
+    return any(k in low for k in _TRACK_A_CRICKET_KEYWORDS) and not _is_excluded_list_title(title)
+
 
 NON_PERSON_LINK_TOKENS: tuple[str, ...] = (
     "stadium",
@@ -205,10 +293,27 @@ NON_PERSON_LINK_TOKENS: tuple[str, ...] = (
     "city",
     "town",
     "village",
+    "museum",
+    "classic car",
+    "radio toy",
+    "personnel",
+    "auction",
+    "not out",
 )
 
 BAD_NAME_WORDS: frozenset[str] = frozenset(
     {
+        "museum",
+        "museums",
+        "car",
+        "cars",
+        "radio",
+        "toy",
+        "toys",
+        "classic",
+        "personnel",
+        "auction",
+        "auctions",
         "cup",
         "trophy",
         "shield",
@@ -323,43 +428,109 @@ BAD_NAME_WORDS: frozenset[str] = frozenset(
 )
 
 _YEAR_SPAN_RE = re.compile(
-    r"\b(1[89]\d\d|20[012]\d)(?:\s*[–\-]\s*(1[89]\d\d|20[012]\d|present|\d{2}))?\b",
+    r"\b(1[789]\d\d|20[012]\d)(?:\s*[–—\-]\s*(1[789]\d\d|20[012]\d|present|\d{2}))?\b",
     re.IGNORECASE,
 )
 _SORTNAME_RE = re.compile(
-    r"\{\{sortname\|([^|}]*)\|([^|}]+)(?:\|([^}]*))?\}\}",
+    r"\{\{sortname\s*\|([^|}]*)\|([^|}]*)(?:\|([^}]*))?\}\}",
     re.IGNORECASE,
 )
 
 
+def _split_sortname_parts_top_level(s: str) -> list[str]:
+    """Split sortname remainder on '|' outside nested [[...]] and {{...}}."""
+    parts: list[str] = []
+    buf: list[str] = []
+    bd = kd = 0
+    i = 0
+    n = len(s)
+    while i < n:
+        two = s[i : i + 2]
+        if two == "{{":
+            bd += 1
+            buf.append(two)
+            i += 2
+            continue
+        if two == "}}":
+            bd = max(0, bd - 1)
+            buf.append(two)
+            i += 2
+            continue
+        if two == "[[":
+            kd += 1
+            buf.append(two)
+            i += 2
+            continue
+        if two == "]]":
+            kd = max(0, kd - 1)
+            buf.append(two)
+            i += 2
+            continue
+        if s[i] == "|" and bd == 0 and kd == 0:
+            parts.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(s[i])
+        i += 1
+    parts.append("".join(buf))
+    return parts
+
+
 def _parse_sortname_match(sm: re.Match[str]) -> tuple[str | None, str] | None:
-    """Parse {{sortname|First|Last|...}} returning (wiki_target_or_None_if_nolink, display_name)."""
-    first = sm.group(1).strip()
-    last = sm.group(2).strip()
+    """Parse {{sortname|First|Last|...}} matching MediaWiki Module:Sort precedence."""
+    raw_args = [sm.group(1), sm.group(2)]
+    if sm.group(3) is not None:
+        raw_args.extend(_split_sortname_parts_top_level(sm.group(3)))
+
+    pos: list[str] = []
+    named: dict[str, str] = {}
+    for raw_part in raw_args:
+        eq_idx = -1
+        bd = kd = 0
+        for idx_c, ch in enumerate(raw_part):
+            two = raw_part[idx_c : idx_c + 2]
+            if two == "{{":
+                bd += 1
+            elif two == "}}":
+                bd = max(0, bd - 1)
+            elif two == "[[":
+                kd += 1
+            elif two == "]]":
+                kd = max(0, kd - 1)
+            elif ch == "=" and bd == 0 and kd == 0:
+                eq_idx = idx_c
+                break
+        if eq_idx != -1:
+            k = raw_part[:eq_idx].strip().lower()
+            v = raw_part[eq_idx + 1 :].strip()
+            named[k] = v
+        else:
+            pos.append(raw_part.strip())
+
+    # Module:Sort precedence: positional args[1]/args[2] > named 1/2 > named first/last
+    first = (pos[0] if len(pos) >= 1 and pos[0] else "") or named.get("1", "") or named.get("first", "")
+    last = (pos[1] if len(pos) >= 2 and pos[1] else "") or named.get("2", "") or named.get("last", "")
     disp = f"{first} {last}".strip() if first else last
     if not disp:
         return None
-    rest = sm.group(3) or ""
-    nolink = False
-    explicit_target: str | None = None
-    for part in rest.split("|"):
-        p = part.strip()
-        if not p:
-            continue
-        low_p = p.lower()
-        if low_p.startswith("nolink="):
-            if low_p.split("=", 1)[1].strip() not in ("", "0", "no", "false"):
-                nolink = True
-        elif "=" in p:
-            continue
-        elif explicit_target is None:
-            explicit_target = p
-    if nolink:
+
+    nolink_val = named.get("nolink", "").strip().lower()
+    nolink = nolink_val not in ("", "0", "no", "false")
+    dab = named.get("dab", "").strip()
+    if nolink or (first + last + dab) == "-":
         return (None, disp)
-    return (explicit_target or disp, disp)
+
+    # Module:Sort precedence: args[3] > named 3 > named link > dab > display name
+    explicit_target = (pos[2] if len(pos) >= 3 and pos[2] else "") or named.get("3", "") or named.get("link", "")
+    if explicit_target:
+        return (explicit_target, disp)
+    if dab:
+        return (f"{disp} ({dab})", disp)
+    return (disp, disp)
 _WIKILINK_RE = re.compile(r"\[\[([^|\]]+)(?:\|([^\]]+))?\]\]")
 _PLAIN_BULLET_NAME_RE = re.compile(
-    r"^([A-Z][A-Za-zÀ-ÿ'’.\-]+(?:\s+[A-Za-zÀ-ÿ'’.\-]+){1,4})\s*(?:\(|,|–|-|\b1[89]\d\d\b|\b20[012]\d\b)"
+    r"^([A-Z][A-Za-zÀ-ÿ'’.\-]+(?:\s+[A-Za-zÀ-ÿ'’.\-]+){1,4})\s*(?:\(|,|–|-|\b1[789]\d\d\b|\b20[012]\d\b)"
 )
 _DISAMBIG_PARENS_RE = re.compile(r"\s*\([^)]*\)\s*$")
 _VALID_NAME_CHARS_RE = re.compile(r"^[A-Za-zÀ-ÿ'’.\- ]+$")
@@ -383,7 +554,6 @@ _LIST_COUNTRY_HINTS: tuple[tuple[str, str, str], ...] = (
     ("tamil union", "Sri Lanka", "sri-lanka-major-league-tournament"),
     ("bloomfield", "Sri Lanka", "sri-lanka-major-league-tournament"),
     ("moors sports", "Sri Lanka", "sri-lanka-major-league-tournament"),
-    ("burmese", "Myanmar", "sri-lanka-major-league-tournament"),
     ("pakistan", "Pakistan", "pakistan-first-class-domestic"),
     ("karachi", "Pakistan", "pakistan-first-class-domestic"),
     ("lahore", "Pakistan", "pakistan-first-class-domestic"),
@@ -438,6 +608,7 @@ _LIST_COUNTRY_HINTS: tuple[tuple[str, str, str], ...] = (
     ("europeans", "India", "ranji-trophy"),
     ("zimbabwe", "Zimbabwe", "zimbabwe-logan-cup"),
     ("rhodesia", "Zimbabwe", "zimbabwe-logan-cup"),
+    ("rhodesian", "Zimbabwe", "zimbabwe-logan-cup"),
     ("mashonaland", "Zimbabwe", "zimbabwe-logan-cup"),
     ("matabeleland", "Zimbabwe", "zimbabwe-logan-cup"),
     ("manicaland", "Zimbabwe", "zimbabwe-logan-cup"),
@@ -456,13 +627,17 @@ _LIST_COUNTRY_HINTS: tuple[tuple[str, str, str], ...] = (
     ("otago", "New Zealand", "plunket-shield"),
     ("hawke's bay", "New Zealand", "plunket-shield"),
     ("australia", "Australia", "sheffield-shield"),
+    ("south australian", "Australia", "sheffield-shield"),
+    ("australian", "Australia", "sheffield-shield"),
     ("victoria", "Australia", "sheffield-shield"),
     ("new south wales", "Australia", "sheffield-shield"),
     ("queensland", "Australia", "sheffield-shield"),
     ("tasmania", "Australia", "sheffield-shield"),
+    ("tasmanian", "Australia", "sheffield-shield"),
     ("west indies", "West Indies", "west-indies-first-class-championship"),
     ("barbados", "West Indies", "west-indies-first-class-championship"),
     ("jamaica", "West Indies", "west-indies-first-class-championship"),
+    ("jamaican", "West Indies", "west-indies-first-class-championship"),
     ("guyana", "West Indies", "west-indies-first-class-championship"),
     ("trinidad", "West Indies", "west-indies-first-class-championship"),
     ("leeward", "West Indies", "west-indies-first-class-championship"),
@@ -477,6 +652,8 @@ _LIST_COUNTRY_HINTS: tuple[tuple[str, str, str], ...] = (
     ("marylebone", "England", "english-university-and-mcc-cricket"),
     ("oxford", "England", "english-university-and-mcc-cricket"),
     ("cambridge", "England", "english-university-and-mcc-cricket"),
+    ("mccu", "England", "english-university-and-mcc-cricket"),
+    ("ucce", "England", "english-university-and-mcc-cricket"),
     ("i zingari", "England", "english-university-and-mcc-cricket"),
     ("free foresters", "England", "english-university-and-mcc-cricket"),
     ("gentlemen", "England", "english-university-and-mcc-cricket"),
@@ -613,7 +790,43 @@ def is_valid_historical_person_name(raw_name: str) -> bool:
     low_full = cleaned.lower()
     if any(tok in low_full for tok in NON_PERSON_LINK_TOKENS):
         return False
+    if _NON_PERSON_CLUB_ABBR_RE.search(cleaned):
+        return False
     return True
+
+
+_UNLINKED_CLUB_WORDS_RE = re.compile(
+    r"(?:"
+    r"\b(?:FC|AFC|RFC|CCC|XI)\b"
+    r"|(?:^|[\s(])(?:[AFR]\.?\s*F\.?\s*C\.?|F\.?\s*C\.?)(?=$|[\s),.\-])"
+    r"|\b(?:United|Rovers|Wanderers|Hotspur|Athletic|Albion|Rangers|Celtic|Museum|Gallery|Library|Hospital|Theatre|Cathedral|Abbey|College|School|Academy|Institute)\b"
+    r")",
+    re.IGNORECASE,
+)
+_UNLINKED_CLUB_ABBR_CAPS_RE = re.compile(r"\b(?:FC|AFC|RFC|CCC|XI)\b")
+_UNLINKED_DOTTED_CLUB_RE = re.compile(r"(?:F\.C\.|A\.F\.C\.|R\.F\.C\.)|\b[ARF]\.\s*F?\.\s*C\.|\bF\.\s*C\.", re.IGNORECASE)
+_PLAYER_COL_HEADER_RE = re.compile(r"\b(?:player|name|cricketer)\b", re.IGNORECASE)
+_PLAYER_COL_HEADER_SKIP_RE = re.compile(r"\b(?:team|club|captain|opponent|ground|venue|match|notes?|status|refs?|source|career|debut|last|season|year|span)\b", re.IGNORECASE)
+
+
+def is_valid_unlinked_table_person_name(raw_name: str) -> bool:
+    """
+    Stricter validator for unlinked wikitable cells (which bypass Wikidata P31=Q5 verification).
+    Rejects club abbreviations/keywords and institution words without modifying blue-link filtering.
+    """
+    cleaned = _DISAMBIG_PARENS_RE.sub("", (raw_name or "").strip()).strip()
+    if not is_valid_historical_person_name(cleaned):
+        return False
+    if _UNLINKED_CLUB_ABBR_CAPS_RE.search(cleaned):
+        return False
+    if _UNLINKED_DOTTED_CLUB_RE.search(cleaned):
+        return False
+    if _UNLINKED_CLUB_WORDS_RE.search(cleaned):
+        return False
+    return True
+
+
+_NON_PERSON_XI_CLUB_RE = re.compile(r"(?:^|\s|['’])xi(?=$|\s)|\bclub\b", re.IGNORECASE)
 
 
 def is_candidate_player_link(target: str) -> bool:
@@ -629,6 +842,10 @@ def is_candidate_player_link(target: str) -> bool:
     if any(tok in low for tok in NON_PERSON_LINK_TOKENS):
         return False
     base = _DISAMBIG_PARENS_RE.sub("", t).strip()
+    if _NON_PERSON_CLUB_ABBR_RE.search(base):
+        return False
+    if _NON_PERSON_XI_CLUB_RE.search(base):
+        return False
     tokens = base.split()
     if len(tokens) < 2 or len(tokens) > 5:
         return False
@@ -641,19 +858,22 @@ def classify_list_page_team(list_title: str) -> ListTeamSpec | None:
     """Map an English Wikipedia team/nation cricketer list title to a canonical (team, competition, format, gender)."""
     t = (list_title or "").strip()
     low = t.lower()
-    if any(bad in low for bad in EXCLUDED_LIST_TITLE_TOKENS):
-        return None
     if not low.startswith("list of "):
         return None
-    # Skip Test & ODI international cap lists (handled by wikipedia_caps.py)
-    if re.search(r"\b(?:test|odi)\s+cricketers\b", low):
+    if _is_excluded_list_title(t) or not _is_cricket_list_title(t):
+        return None
+    # Skip Test & ODI international cap/captain lists (handled by wikipedia_caps.py; never route to domestic comps)
+    if re.search(r"\b(?:test|odi|one[- ]day international)\s+(?:cricket\s+(?:team\s+)?)?(?:cricketers|captains)\b", low):
+        return None
+    # Franchise league captain lists must never route into domestic first-class competitions
+    if re.search(r"\b(?:bangladesh|indian)\s+premier\s+league\s+captains\b", low):
         return None
 
     gender: Gender = "women" if re.search(r"\bwomen'?s?\b|\bfemale\b|\bladies\b", low) else "men"
 
-    # 0. Official ICC Men's & Women's T20I International Cap Lists (captures thousands of Associate & Women T20I players!)
+    # 0. Official ICC Men's & Women's T20I International Cap Lists & T20I Captain Lists
     t20i_m = re.match(
-        r"^List of\s+(.+?)\s+(?:(women'?s?)\s+)?Twenty20 International cricketers$",
+        r"^List of\s+(.+?)\s+(?:(?:men'?s?|(women'?s?))\s+)?(?:Twenty20 International|T20I)\s+(?:cricket\s+(?:team\s+)?)?(?:cricketers|captains)(?:\s*\((?:\d{4}\s*[–\-]\s*(?:\d{4}|present)?|since\s+\d{4}|\d+\s*[–\-]\s*\d+\s+appearances?)\))?$",
         t,
         flags=re.IGNORECASE,
     )
@@ -678,7 +898,12 @@ def classify_list_page_team(list_title: str) -> ListTeamSpec | None:
 
     # Extract core team name from title
     core = re.sub(r"^List of\s+", "", t, flags=re.IGNORECASE)
-    core = re.sub(r"\s*\(\d{4}[–\-](?:\d{4}|present)\)\s*$", "", core, flags=re.IGNORECASE)
+    core = re.sub(
+        r"\s*\((?:\d{4}[–\-](?:\d{4}|present)|\d+[–\-]\d+\s+appearances?)\)\s*$",
+        "",
+        core,
+        flags=re.IGNORECASE,
+    )
     core = re.sub(
         r"\s+(?:women'?s?\s+)?(?:representative\s+|first[- ]class\s+|list\s+a\s+|twenty20\s+|international\s+)?(?:cricketers|players|captains)$",
         "",
@@ -686,8 +911,34 @@ def classify_list_page_team(list_title: str) -> ListTeamSpec | None:
         flags=re.IGNORECASE,
     ).strip()
     core_clean = re.sub(r"\s+cricket(?:\s+club|\s+team)?$", "", core, flags=re.IGNORECASE).strip() or core
-    if not core or len(core) < 3:
+    if not core or len(core) < 3 or core.lower().endswith((" and", " of", " from", " in")):
         return None
+
+    # Special case: British Armed Forces "Combined Services" (avoid India's Ranji Services match)
+    if re.fullmatch(r"combined\s+services(?:\s*\((?:united\s+kingdom|uk|england)\))?", core_clean, flags=re.IGNORECASE):
+        return ListTeamSpec(
+            team_slug="combined-services-cricket-team",
+            team_name="Combined Services",
+            team_type="grade_club",
+            country="England",
+            competition_slug="english-university-and-mcc-cricket",
+            format="first_class",
+            gender=gender,
+        )
+
+    # Special case: Historical English cricketer era lists (e.g. 1701–1786, 1787–1825) -> existing english-xi-historical team
+    if re.fullmatch(r"english", core_clean, flags=re.IGNORECASE):
+        comp_slug = WOMENS_DOMESTIC_COMP_META[0] if gender == "women" else "english-university-and-mcc-cricket"
+        fmt: CricketFormat = "list_a" if gender == "women" else "first_class"
+        return ListTeamSpec(
+            team_slug="english-xi-historical",
+            team_name="English Historical Cricket Clubs",
+            team_type="grade_club",
+            country="England",
+            competition_slug=comp_slug,
+            format=fmt,
+            gender=gender,
+        )
 
     # 1. Try canonical Wikidata P54 classifier first (guarantees 100% slug parity with existing DB!)
     p54 = classify_p54_team(None, core)
@@ -714,10 +965,12 @@ def classify_list_page_team(list_title: str) -> ListTeamSpec | None:
                 gender=gender,
             )
 
-    # 2. Country/circuit heuristic fallback for historical domestic/club lists
+    # 2. Country/circuit heuristic fallback for historical domestic/club lists (word-boundary matched)
     core_low = core.lower()
     for pat, country, comp_slug in _LIST_COUNTRY_HINTS:
-        if pat in core_low:
+        if (pat == "players" and core_low == "players") or (
+            pat != "players" and re.search(rf"\b{re.escape(pat)}\b", core_low)
+        ):
             fmt, _ = P54_COMPETITION_FORMAT_GENDER.get(comp_slug, ("first_class", "men"))
             if gender == "women":
                 comp_slug = WOMENS_DOMESTIC_COMP_META[0]
@@ -736,18 +989,277 @@ def classify_list_page_team(list_title: str) -> ListTeamSpec | None:
     return None
 
 
-def _parse_year_span(text: str, *, min_year: int = 1801) -> tuple[int | None, int | None]:
-    # Strip disambiguator parentheticals like "(cricketer, born 1998)" before matching career years
-    cleaned = re.sub(r"\([^)]*\bborn\s+\d{4}[^)]*\)", "", text, flags=re.IGNORECASE)
+_CITATION_TEMPLATE_PREFIXES: tuple[str, ...] = (
+    "sfn",
+    "sfnp",
+    "sfnm",
+    "harv",
+    "harvnb",
+    "harvp",
+    "harvtxt",
+    "harvcol",
+    "efn",
+    "efn-ua",
+    "efn-lr",
+    "notetag",
+    "note",
+    "refn",
+    "cref",
+    "cn",
+    "citation needed",
+    "cite",
+    "citation",
+)
+_FLAG_VARIANT_TEMPLATE_PREFIXES: tuple[str, ...] = (
+    "cr",
+    "cr19",
+    "cr-rt",
+    "crw",
+    "flagicon",
+    "flagathlete",
+    "flag",
+    "flagu",
+    "flagdeco",
+)
+_WRAPPER_TEMPLATE_NAMES: frozenset[str] = frozenset({"nowrap", "nobr", "small", "big", "lang", "strong", "em", "span"})
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_UNCLOSED_HTML_COMMENT_RE = re.compile(r"<!--.*$", re.DOTALL)
+_UNPAIRED_REF_RE = re.compile(r"<ref\b[^>]*>.*$", re.IGNORECASE | re.DOTALL)
+_PAIRED_OR_SELF_REF_RE = re.compile(r"<ref\b[^>]*/>|<ref\b[^>]*>.*?</ref>", re.IGNORECASE | re.DOTALL)
+_PRE_YEAR_DISAMBIG_RE = re.compile(r"\(\s*pre-\d{4}\s*\)", re.IGNORECASE)
+_WIKILINK_PIPE_DISPLAY_RE = re.compile(r"\[\[[^|\]]+\|([^\]]+)\]\]")
+_DIED_PAREN_RE = re.compile(r"\([^)]*\b(?:born|died|b\.|d\.)\s+[^)]*\d{4}[^)]*\)", re.IGNORECASE)
+_DIED_INLINE_RE = re.compile(
+    r"\b(?:died|born)\s+(?:in\s+)?(?:(?:c\.?|ca\.?|circa)\s*)?(?:\d{1,2}\s+\w+\s+|\w+\s+\d{1,2},?\s+)?\d{4}(?:\s*[–—\-]\s*(?:(?:c\.?|ca\.?|circa)\s*)?\d{4})?\b"
+    r"|\b[bd]\.\s*(?:(?:c\.?|ca\.?|circa)\s*)?(?:\d{1,2}\s+\w+\s+|\w+\s+\d{1,2},?\s+)?\d{4}(?:\s*[–—\-]\s*(?:(?:c\.?|ca\.?|circa)\s*)?\d{4})?\b",
+    re.IGNORECASE,
+)
+_SORTNAME_DAB_YEAR_RE = re.compile(r"\|\s*dab\s*=[^|}\n]*\d{4}[^|}\n]*", re.IGNORECASE)
+
+
+def _strip_html_comments(text: str) -> str:
+    """Remove closed HTML comments and any unclosed trailing <!-- comment."""
+    if "<!--" not in text:
+        return text
+    return _UNCLOSED_HTML_COMMENT_RE.sub(" ", _HTML_COMMENT_RE.sub(" ", text))
+
+
+def _strip_media_links(text: str) -> str:
+    """Remove [[File:...]] and [[Image:...]] embeds including balanced nested [[...]] captions."""
+    out: list[str] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        if text[i] == "[" and i + 1 < n and text[i + 1] == "[":
+            if re.match(r"^(?:file|image)\s*:", text[i + 2 : i + 20].lstrip(), re.IGNORECASE):
+                depth = 1
+                j = i + 2
+                while j < n - 1 and depth > 0:
+                    if text[j] == "[" and text[j + 1] == "[":
+                        depth += 1
+                        j += 2
+                    elif text[j] == "]" and text[j + 1] == "]":
+                        depth -= 1
+                        j += 2
+                    else:
+                        j += 1
+                out.append(" ")
+                i = j if depth == 0 else n
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def _iter_top_level_templates(text: str) -> list[tuple[int, int, str, str]]:
+    """Find balanced top-level {{name|...}} spans returning (start, end, lower_name, inner_body)."""
+    spans: list[tuple[int, int, str, str]] = []
+    n = len(text)
+    i = 0
+    while i < n - 1:
+        if text[i] == "{" and text[i + 1] == "{":
+            start = i
+            depth = 1
+            j = i + 2
+            while j < n - 1 and depth > 0:
+                if text[j] == "{" and text[j + 1] == "{":
+                    depth += 1
+                    j += 2
+                elif text[j] == "}" and text[j + 1] == "}":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            if depth == 0:
+                inner = text[start + 2 : j - 2]
+                head = re.split(r"[|\n]", inner, maxsplit=1)[0].strip().lower()
+                spans.append((start, j, head, inner))
+                i = j
+                continue
+        i += 1
+    return spans
+
+
+def _strip_balanced_templates(
+    text: str,
+    prefixes: tuple[str, ...] | None = None,
+) -> str:
+    """Remove balanced MediaWiki templates matching optional name prefixes (or all templates if None)."""
+    spans = _iter_top_level_templates(text)
+    if not spans:
+        return text
+    out: list[str] = []
+    pos = 0
+    for start, end, head, _inner in spans:
+        remove = prefixes is None
+        if not remove and prefixes is not None:
+            for pfx in prefixes:
+                if head == pfx or head.startswith(f"{pfx} ") or head.startswith(f"{pfx}-") or head.startswith(f"{pfx}_"):
+                    remove = True
+                    break
+        if remove:
+            out.append(text[pos:start])
+            out.append(" ")
+            pos = end
+    if pos == 0:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _strip_unclosed_template_tails(text: str, prefixes: tuple[str, ...]) -> str:
+    """Drop genuinely unclosed trailing {{cite...}}/{{sfn...}}/{{refn...}}/{{flag...}} without touching balanced nested templates."""
+    n = len(text)
+    i = 0
+    while i < n - 1:
+        if text[i] == "{" and text[i + 1] == "{":
+            start = i
+            depth = 1
+            j = i + 2
+            while j < n - 1 and depth > 0:
+                if text[j] == "{" and text[j + 1] == "{":
+                    depth += 1
+                    j += 2
+                elif text[j] == "}" and text[j + 1] == "}":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            if depth > 0:
+                inner = text[start + 2 :]
+                head = re.split(r"[|\n]", inner, maxsplit=1)[0].strip().lower()
+                if any(
+                    head == pfx or head.startswith(f"{pfx} ") or head.startswith(f"{pfx}-") or head.startswith(f"{pfx}_")
+                    for pfx in prefixes
+                ):
+                    return text[:start] + " "
+                break
+            i = j
+            continue
+        i += 1
+    return text
+
+
+def _unwrap_wrapper_templates(text: str, max_passes: int = 8) -> str:
+    """Iteratively unwrap formatting templates like {{nowrap|{{flagicon|ENG}} Bob Nested}} -> Bob Nested."""
+    cur = text
+    for _ in range(max_passes):
+        spans = _iter_top_level_templates(cur)
+        if not spans:
+            break
+        changed = False
+        out: list[str] = []
+        pos = 0
+        for start, end, head, inner in spans:
+            out.append(cur[pos:start])
+            if head == "sort" and "|" in inner:
+                parts = inner.split("|")
+                out.append(parts[2] if len(parts) >= 3 else parts[-1])
+                changed = True
+            elif head in _WRAPPER_TEMPLATE_NAMES and "|" in inner:
+                body = inner.split("|", 1)[1]
+                if head == "lang":
+                    parts = body.split("|", 1)
+                    if len(parts) == 2 and re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]+)*", parts[0].strip(), flags=re.IGNORECASE):
+                        body = parts[1]
+                while "|" in body:
+                    first_seg, rest_seg = body.split("|", 1)
+                    if re.match(
+                        r"^\s*(?:italic|nocat|rtl|dir|class|style|id|title|lang)\s*=",
+                        first_seg,
+                        flags=re.IGNORECASE,
+                    ):
+                        body = rest_seg
+                    else:
+                        break
+                body = re.sub(r"^\s*[12]\s*=\s*", "", body)
+                out.append(body)
+                changed = True
+            else:
+                out.append(" ")
+                changed = True
+            pos = end
+        out.append(cur[pos:])
+        cur = "".join(out)
+        if not changed:
+            break
+    return cur
+
+
+def _extract_list_year_bounds(list_title: str) -> tuple[int, int] | None:
+    """Extract explicit historical year bounds from list titles like '(1701–1786)' or 'to 1842'."""
+    t = (list_title or "").strip()
+    if "appearances" in t.lower():
+        return None
+    current_year = date.today().year
+    m_span = re.search(r"\((\d{4})\s*[–—\-]\s*(\d{4}|present)\)\s*$", t, flags=re.IGNORECASE)
+    if m_span:
+        lo = int(m_span.group(1))
+        hi = current_year if m_span.group(2).lower() == "present" else int(m_span.group(2))
+        if 1700 <= lo <= hi <= current_year:
+            return (lo, hi)
+    m_to = re.search(r"\bto\s+(\d{4})\s*$", t, flags=re.IGNORECASE)
+    if m_to:
+        hi = int(m_to.group(1))
+        if 1701 <= hi <= current_year:
+            return (1701, hi)
+    return None
+
+
+def _parse_year_span(text: str, *, min_year: int = 1701) -> tuple[int | None, int | None]:
+    current_year = date.today().year
+    # 0. Strip closed and unclosed HTML comments first (matching MediaWiki preprocessor)
+    cleaned = _strip_html_comments(text)
+    # 1. Strip paired/self-closing <ref> tags first, then any unpaired trailing <ref...>
+    cleaned = _PAIRED_OR_SELF_REF_RE.sub(" ", cleaned)
+    cleaned = _UNPAIRED_REF_RE.sub(" ", cleaned)
+    # 2. Strip balanced-brace citation/footnote/flag-variant templates even outside <ref> (e.g. {{sfn}}, {{refn}}, {{cr|AFG|2013}})
+    tpl_prefixes = _CITATION_TEMPLATE_PREFIXES + _FLAG_VARIANT_TEMPLATE_PREFIXES
+    cleaned = _strip_balanced_templates(cleaned, tpl_prefixes)
+    # 3. Strip [[File:...]] / [[Image:...]] embeds before unclosed template tails so captions never eat trailing years
+    cleaned = _strip_media_links(cleaned)
+    # 3b. Strictly after balanced template & media stripping, drop any genuinely unclosed trailing citation/flag template
+    cleaned = _strip_unclosed_template_tails(cleaned, tpl_prefixes)
+    # 4. Strip sortname dab=cricketer, born YYYY disambiguators before reading spans
+    cleaned = _SORTNAME_DAB_YEAR_RE.sub("", cleaned)
+    # 5. Strip wikilink targets inside [[target|display]] so county disambiguators like (pre-1839) never leak
+    cleaned = _WIKILINK_PIPE_DISPLAY_RE.sub(r"\1", cleaned)
+    # 6. Strip plain (pre-YYYY) disambiguators and born/died dates
+    cleaned = _PRE_YEAR_DISAMBIG_RE.sub(" ", cleaned)
+    cleaned = _DIED_PAREN_RE.sub("", cleaned)
+    cleaned = _DIED_INLINE_RE.sub(" ", cleaned)
     for m in _YEAR_SPAN_RE.finditer(cleaned):
         start_yr = int(m.group(1))
-        if start_yr < min_year or start_yr > 2026:
+        if start_yr == 1800:
+            # Never fall through a real 1800/1800–1802 career span into unrelated trailing years
+            return None, None
+        if start_yr < min_year or start_yr > current_year:
             continue
         end_raw = m.group(2)
         end_yr: int | None = start_yr
         if end_raw:
             if end_raw.lower() == "present":
-                end_yr = 2026
+                end_yr = current_year
             elif len(end_raw) == 4 and end_raw.isdigit():
                 end_yr = int(end_raw)
             elif len(end_raw) == 2 and end_raw.isdigit():
@@ -814,6 +1326,291 @@ def _infer_t20i_table_role(chunk: str) -> PlayerRole | None:
     return None
 
 
+def _split_wikitable_row_cells(chunk: str) -> list[str]:
+    """Split a wikitable row into logical cells on `||`, `!!`, `\\n|`, `\\n!`, respecting `{{...}}` and `[[...]]`."""
+    s = chunk.lstrip("\r\n ")
+    while re.match(r"^\|-[^\n]*(?:\n|$)", s):
+        s = re.sub(r"^\|-[^\n]*\n?", "", s, count=1).lstrip("\r\n ")
+    while re.match(r"^\|\+[^\n]*(?:\n|$)", s):
+        s = re.sub(r"^\|\+[^\n]*(?:\n|$)", "", s, count=1).lstrip("\r\n ")
+    if not s:
+        return []
+    if s[0] in ("|", "!"):
+        s = s[2:] if len(s) >= 2 and s[1] == s[0] else s[1:]
+    cells: list[str] = []
+    cur: list[str] = []
+    n = len(s)
+    i = 0
+    brace = 0
+    bracket = 0
+    while i < n:
+        ch = s[i]
+        nxt = s[i + 1] if i + 1 < n else ""
+        if ch == "{" and nxt == "{":
+            brace += 1
+            cur.append("{{")
+            i += 2
+            continue
+        if ch == "}" and nxt == "}" and brace > 0:
+            brace -= 1
+            cur.append("}}")
+            i += 2
+            continue
+        if ch == "[" and nxt == "[":
+            bracket += 1
+            cur.append("[[")
+            i += 2
+            continue
+        if ch == "]" and nxt == "]" and bracket > 0:
+            bracket -= 1
+            cur.append("]]")
+            i += 2
+            continue
+        if brace == 0 and bracket == 0:
+            if (ch == "|" and nxt == "|") or (ch == "!" and nxt == "!"):
+                cells.append("".join(cur).strip())
+                cur = []
+                i += 2
+                continue
+            if ch == "\n" and nxt in ("|", "!"):
+                nxt2 = s[i + 2] if i + 2 < n else ""
+                if nxt == "|" and nxt2 in ("}", "-", "+"):
+                    cur.append(ch)
+                    i += 1
+                    continue
+                cells.append("".join(cur).strip())
+                cur = []
+                i += 3 if nxt2 == nxt else 2
+                continue
+        cur.append(ch)
+        i += 1
+    cells.append("".join(cur).strip())
+    return cells
+
+
+def _parse_cell_span_and_body(cell: str) -> tuple[int, int, str]:
+    """Return (colspan, rowspan, body) splitting a cell's attribute prefix at top-level single `|`."""
+    colspan, rowspan = 1, 1
+    body = cell
+    brace = 0
+    bracket = 0
+    pipe_idx = -1
+    n = len(cell)
+    i = 0
+    while i < n:
+        ch = cell[i]
+        nxt = cell[i + 1] if i + 1 < n else ""
+        if ch == "{" and nxt == "{":
+            brace += 1
+            i += 2
+            continue
+        if ch == "}" and nxt == "}" and brace > 0:
+            brace -= 1
+            i += 2
+            continue
+        if ch == "[" and nxt == "[":
+            bracket += 1
+            i += 2
+            continue
+        if ch == "]" and nxt == "]" and bracket > 0:
+            bracket -= 1
+            i += 2
+            continue
+        if brace == 0 and bracket == 0 and ch == "|":
+            pipe_idx = i
+            break
+        i += 1
+    if pipe_idx != -1:
+        attrs = cell[:pipe_idx]
+        if "=" in attrs or attrs.strip() == "":
+            cs_m = re.search(r'\bcolspan\s*=\s*"?(\d+)"?', attrs, flags=re.IGNORECASE)
+            rs_m = re.search(r'\browspan\s*=\s*"?(\d+)"?', attrs, flags=re.IGNORECASE)
+            if cs_m:
+                colspan = max(1, int(cs_m.group(1)))
+            if rs_m:
+                rowspan = max(1, int(rs_m.group(1)))
+            body = cell[pipe_idx + 1 :].strip()
+    return colspan, rowspan, body
+
+
+def _is_header_only_chunk(chunk: str) -> bool:
+    if re.search(r'\bscope\s*=\s*"?row"?\b', chunk, flags=re.IGNORECASE) or _SORTNAME_RE.search(chunk):
+        return False
+    lines = [
+        ln.strip()
+        for ln in chunk.splitlines()
+        if ln.strip()
+        and not ln.strip().startswith("|+")
+        and not re.match(r"^\|-[^\n]*$", ln.strip())
+        and not re.match(
+            r"^(?:class|style|border|cellpadding|cellspacing|width|align)\s*=",
+            ln.strip(),
+            re.IGNORECASE,
+        )
+    ]
+    if not lines or not lines[0].startswith("!"):
+        return False
+    return not any(ln.startswith("|") and not ln.startswith(("|+", "|-", "|}")) for ln in lines)
+
+
+def _detect_player_column_index_with_rowspans(
+    header_chunk: str,
+    header_rowspans: dict[int, int] | None = None,
+) -> tuple[int | None, dict[int, int]]:
+    """Return (player_col_idx, next_header_rowspans) from a wikitable header row, preserving colspan and multi-row headers."""
+    lines = header_chunk.splitlines()
+    start_i = next((i for i, ln in enumerate(lines) if ln.lstrip().startswith("!")), None)
+    if start_i is None:
+        return None, dict(header_rowspans or {})
+    hcells = _split_wikitable_row_cells("\n".join(lines[start_i:]))
+    col = 0
+    found: int | None = None
+    active = header_rowspans or {}
+    nxt = {k: v - 1 for k, v in active.items() if v > 1}
+    for cell in hcells:
+        while col in active:
+            col += 1
+        cs, rs, label = _parse_cell_span_and_body(cell)
+        if rs > 1:
+            for off in range(cs):
+                nxt[col + off] = rs - 1
+        clean = _PAIRED_OR_SELF_REF_RE.sub(" ", label)
+        clean = _UNPAIRED_REF_RE.sub(" ", clean)
+        clean = _strip_balanced_templates(clean)
+        clean = re.sub(r"<[^>]+>", " ", clean)
+        clean = re.sub(r"\[\[([^|\]]+)\|([^\]]+)\]\]", r"\2", clean)
+        clean = re.sub(r"\[\[([^\]]+)\]\]", r"\1", clean)
+        clean = re.sub(r"'''?", "", clean).strip()
+        if found is None and clean and _PLAYER_COL_HEADER_RE.search(clean) and not _PLAYER_COL_HEADER_SKIP_RE.search(clean):
+            found = col
+        col += cs
+    return found, nxt
+
+
+def _detect_player_column_index(header_chunk: str) -> int | None:
+    """Return column index of a Player/Name/Cricketer header cell in a wikitable header row, preserving blank cells and colspan."""
+    return _detect_player_column_index_with_rowspans(header_chunk)[0]
+
+
+def _cell_at_logical_col(cells: list[str], target_col: int) -> str | None:
+    col = 0
+    for cell in cells:
+        cs, _rs, _body = _parse_cell_span_and_body(cell)
+        if col <= target_col < col + cs:
+            return cell
+        col += cs
+    return None
+
+
+def _extract_player_from_cell(
+    cell: str,
+    *,
+    allow_unlinked_name: bool,
+    require_cap_num_check: bool = False,
+    first_cell_body: str = "",
+    num_cells: int = 0,
+) -> tuple[str | None, str] | None:
+    """Extract (wiki_target_or_None, display_name) strictly from the player cell — never Notes/Bio/Club/Opponent."""
+    _cs, _rs, body = _parse_cell_span_and_body(cell)
+    tpl_prefixes = _CITATION_TEMPLATE_PREFIXES + _FLAG_VARIANT_TEMPLATE_PREFIXES
+    body_clean = _strip_html_comments(body)
+    body_clean = _PAIRED_OR_SELF_REF_RE.sub(" ", body_clean)
+    body_clean = _UNPAIRED_REF_RE.sub(" ", body_clean)
+    body_clean = _strip_balanced_templates(body_clean, tpl_prefixes)
+    body_clean = _strip_media_links(body_clean)
+    body_clean = _strip_unclosed_template_tails(body_clean, tpl_prefixes)
+    sm = _SORTNAME_RE.search(body_clean)
+    if sm:
+        parsed_sn = _parse_sortname_match(sm)
+        if parsed_sn is not None:
+            target, disp = parsed_sn
+            if target is not None and is_candidate_player_link(target):
+                return (target, disp)
+            if target is None and allow_unlinked_name and is_valid_unlinked_table_person_name(disp):
+                return (None, disp)
+        return None
+    saw_link = False
+    for lm in _WIKILINK_RE.finditer(body_clean):
+        saw_link = True
+        target = lm.group(1).strip()
+        disp = _DISAMBIG_PARENS_RE.sub("", (lm.group(2) or target).strip()).strip()
+        if is_candidate_player_link(target):
+            return (target, disp)
+    if saw_link or not allow_unlinked_name:
+        return None
+    if require_cap_num_check:
+        if not (num_cells >= 4 and re.fullmatch(r"\d{1,4}", re.sub(r"[^0-9]", "", first_cell_body))):
+            return None
+    raw_cell = _clean_unlinked_wikitable_cell(body_clean)
+    if is_valid_unlinked_table_person_name(raw_cell):
+        return (None, raw_cell)
+    return None
+
+
+def _clean_unlinked_wikitable_cell(cell: str) -> str:
+    """Strip MediaWiki templates (incl. nested), refs, <br> aka suffixes, formatting, and pipe-attrs from a table cell."""
+    s = _PAIRED_OR_SELF_REF_RE.sub(" ", cell)
+    s = _UNPAIRED_REF_RE.sub(" ", s)
+    s = re.split(r"<br\s*/?>", s, maxsplit=1, flags=re.IGNORECASE)[0]
+    s = _unwrap_wrapper_templates(s)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = re.sub(r"'''?", "", s)
+    s = re.sub(r"^\s*(?:align|style|scope|class|colspan|rowspan|data-[^|]*)=[^|]*\|", "", s.strip(), flags=re.IGNORECASE)
+    if "|" in s and "[[" not in s.split("|", 1)[0]:
+        s = s.split("|", 1)[1].strip()
+    s = re.sub(r"[†*#‡§]+$", "", s).strip()
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+_TAIL_SECTION_RE = re.compile(
+    r"(?im)^={2,}\s*(?:references|bibliography|sources|further reading|external links|see also|notes|footnotes|(?:references|notes|sources)\s+(?:and|&)\s+(?:notes|references|sources|bibliography|citations))\s*={2,}(?:\s*<!--.*?-->)?\s*$"
+)
+_ANY_HEADING_RE = re.compile(r"^(={2,6})\s*([^=\n]+?)\s*\1(?:\s*<!--.*?-->)?\s*$")
+_SKIP_CAPTAIN_YOUTH_RE = re.compile(r"\b(?:youth|under[- ]?19s?|u[- ]?19s?)\b", re.IGNORECASE)
+_SKIP_CAPTAIN_WOMEN_RE = re.compile(r"\bwomen'?s?\b", re.IGNORECASE)
+_SKIP_CAPTAIN_VICE_RE = re.compile(r"\bvice[- ]?captains?\b", re.IGNORECASE)
+
+
+def _strip_ignored_sections(wikitext: str, list_title: str, team_spec: ListTeamSpec | None) -> str:
+    """Strip tail/bibliography sections (H2+) and Youth/U19, vice-captains (and Women's on men's) sections from captain lists."""
+    is_captains = "captains" in (list_title or "").lower()
+    skip_women = is_captains and bool(team_spec and team_spec.gender == "men")
+    out_lines: list[str] = []
+    skip_level: int | None = None
+    for line in wikitext.splitlines():
+        hm = _ANY_HEADING_RE.match(line.strip())
+        if hm:
+            lvl = len(hm.group(1))
+            heading = hm.group(2).strip()
+            if skip_level is not None and lvl <= skip_level:
+                skip_level = None
+            if skip_level is None:
+                if _TAIL_SECTION_RE.match(line.strip()):
+                    if lvl == 2:
+                        break
+                    skip_level = lvl
+                elif is_captains and _SKIP_CAPTAIN_YOUTH_RE.search(heading):
+                    skip_level = lvl
+                elif skip_women and _SKIP_CAPTAIN_WOMEN_RE.search(heading):
+                    skip_level = lvl
+                elif is_captains and _SKIP_CAPTAIN_VICE_RE.search(heading):
+                    skip_level = lvl
+        if skip_level is None:
+            out_lines.append(line)
+    return "\n".join(out_lines)
+
+
+def _split_table_data_cells(chunk: str) -> list[str]:
+    """Split a wikitable row into cells without creating a blank index-0 element for leading `|`/`||`."""
+    stripped = chunk.lstrip()
+    if stripped.startswith("||"):
+        stripped = stripped[2:]
+    elif stripped.startswith("|"):
+        stripped = stripped[1:]
+    return [c.strip() for c in re.split(r"\|\||\n\|", stripped)]
+
+
 def parse_list_wikitext(
     list_title: str,
     wikitext: str,
@@ -824,33 +1621,54 @@ def parse_list_wikitext(
     rows: list[ParsedListRow] = []
     if not wikitext:
         return rows
+    wikitext = _strip_ignored_sections(wikitext, list_title, team_spec)
+    wikitext = _strip_html_comments(wikitext)
+    if not wikitext:
+        return rows
     is_t20i_cap_list = bool(
         team_spec
         and team_spec.competition_slug in (T20I_CAPS_ARCHIVE_COMP_META[0], WOMENS_T20I_CAPS_ARCHIVE_COMP_META[0])
     )
+    list_bounds = _extract_list_year_bounds(list_title) if is_track_a else None
+    min_yr = 2004 if is_t20i_cap_list else 1701
 
-    min_yr = 2004 if is_t20i_cap_list else 1801
+    def _within_bounds(yr: int | None) -> bool:
+        if yr is None or list_bounds is None:
+            return True
+        return list_bounds[0] <= yr <= list_bounds[1]
+
+    tpl_prefixes = _CITATION_TEMPLATE_PREFIXES + _FLAG_VARIANT_TEMPLATE_PREFIXES
 
     # A. Bullet lines
     for line in re.findall(r"^\*\s*(.+)$", wikitext, re.M):
+        if "{{cite " in line.lower() or "{{citation" in line.lower():
+            continue
         start_yr, end_yr = _parse_year_span(line, min_year=min_yr)
+        if not _within_bounds(start_yr):
+            continue
+        line_clean = _strip_html_comments(line)
+        line_clean = _PAIRED_OR_SELF_REF_RE.sub(" ", line_clean)
+        line_clean = _UNPAIRED_REF_RE.sub(" ", line_clean)
+        line_clean = _strip_balanced_templates(line_clean, tpl_prefixes)
+        line_clean = _strip_media_links(line_clean)
+        line_clean = _strip_unclosed_template_tails(line_clean, tpl_prefixes)
         if is_track_a and start_yr is None:
             # On Track A lists, require a year span for unlinked/redlink precision; still collect explicit (cricketer) blue links
-            if "(cricketer" not in line.lower():
+            if "(cricketer" not in line_clean.lower():
                 continue
 
-        sm = _SORTNAME_RE.search(line)
+        sm = _SORTNAME_RE.search(line_clean)
         if sm:
             parsed_sn = _parse_sortname_match(sm)
             if parsed_sn is not None:
                 target, disp = parsed_sn
                 if target is not None and is_candidate_player_link(target):
                     rows.append(ParsedListRow(target, disp, list_title, start_yr, end_yr, team_spec, is_track_a))
-                elif target is None and is_track_a and start_yr is not None and team_spec is not None and is_valid_historical_person_name(disp):
+                elif target is None and is_track_a and start_yr is not None and team_spec is not None and is_valid_unlinked_table_person_name(disp):
                     rows.append(ParsedListRow(None, disp, list_title, start_yr, end_yr, team_spec, is_track_a))
             continue
 
-        lm = _WIKILINK_RE.search(line)
+        lm = _WIKILINK_RE.search(line_clean)
         if lm:
             target = lm.group(1).strip()
             disp = _DISAMBIG_PARENS_RE.sub("", (lm.group(2) or target).strip()).strip()
@@ -858,46 +1676,95 @@ def parse_list_wikitext(
                 rows.append(ParsedListRow(target, disp, list_title, start_yr, end_yr, team_spec, is_track_a))
             continue
 
-        # Unlinked historical player row (Track A only, must have valid year + strict name)
+        # Unlinked historical player row (Track A only, must have valid year + strict non-club name)
         if is_track_a and start_yr is not None and team_spec is not None:
-            stripped = re.sub(r"'''?", "", line).strip()
+            stripped = re.sub(r"'''?", "", line_clean).strip()
             pm = _PLAIN_BULLET_NAME_RE.match(stripped)
             if pm:
                 raw_nm = pm.group(1).strip(" ,.-")
-                if is_valid_historical_person_name(raw_nm):
+                if is_valid_unlinked_table_person_name(raw_nm):
                     rows.append(ParsedListRow(None, raw_nm, list_title, start_yr, end_yr, team_spec, is_track_a))
 
-    # B. Wikitable rows
-    for chunk in re.split(r"\n\|-[^\n]*\n", wikitext)[1:]:
-        start_yr, end_yr = _parse_year_span(chunk, min_year=min_yr)
-        role_hint = _infer_t20i_table_role(chunk) if is_t20i_cap_list else None
-        sm = _SORTNAME_RE.search(chunk)
-        if sm:
-            parsed_sn = _parse_sortname_match(sm)
-            if parsed_sn is not None:
-                target, disp = parsed_sn
-                if target is not None and is_candidate_player_link(target):
+    # B. Wikitable rows (strictly scope Track A & T20I extraction to player_col_idx / cell 1 — never Notes/Bio/Club/Opponent)
+    for table_block in re.split(r"(?m)^\{\|", wikitext)[1:]:
+        table_body = table_block.split("\n|}", 1)[0]
+        chunks = re.split(r"\n\|-[^\n]*\n", table_body)
+        player_col_idx: int | None = None
+        header_rowspans: dict[int, int] = {}
+        seen_data_row = False
+        for chunk in chunks:
+            if _is_header_only_chunk(chunk):
+                if seen_data_row:
+                    header_rowspans = {}
+                    seen_data_row = False
+                detected_col, header_rowspans = _detect_player_column_index_with_rowspans(chunk, header_rowspans)
+                if detected_col is not None:
+                    player_col_idx = detected_col
+                continue
+            seen_data_row = True
+            start_yr, end_yr = _parse_year_span(chunk, min_year=min_yr)
+            if not _within_bounds(start_yr):
+                continue
+            role_hint = _infer_t20i_table_role(chunk) if is_t20i_cap_list else None
+            cells: list[str] | None = None
+            target_col: int | None
+            if is_t20i_cap_list:
+                cells = _split_wikitable_row_cells(chunk)
+                first_body = _parse_cell_span_and_body(cells[0])[2] if cells else ""
+                if player_col_idx is not None:
+                    target_col = player_col_idx
+                elif cells and _SORTNAME_RE.search(first_body):
+                    target_col = 0
+                elif cells and re.fullmatch(r"\d{1,4}", re.sub(r"[^0-9]", "", first_body)):
+                    target_col = 1
+                else:
+                    target_col = 1
+            else:
+                target_col = player_col_idx
+                if target_col is None and is_track_a:
+                    cells = _split_wikitable_row_cells(chunk)
+                    first_body = _parse_cell_span_and_body(cells[0])[2] if cells else ""
+                    if cells and _SORTNAME_RE.search(first_body):
+                        target_col = 0
+            if target_col is not None:
+                if cells is None:
+                    cells = _split_wikitable_row_cells(chunk)
+                pcell = _cell_at_logical_col(cells, target_col)
+                if pcell is None:
+                    continue
+                first_body = _parse_cell_span_and_body(cells[0])[2] if cells else ""
+                extracted = _extract_player_from_cell(
+                    pcell,
+                    allow_unlinked_name=bool(is_track_a and start_yr is not None and team_spec is not None),
+                    require_cap_num_check=bool(is_t20i_cap_list and target_col == 1),
+                    first_cell_body=first_body,
+                    num_cells=len(cells),
+                )
+                if extracted is not None:
+                    target, disp = extracted
                     rows.append(ParsedListRow(target, disp, list_title, start_yr, end_yr, team_spec, is_track_a, role_hint))
-                elif target is None and is_track_a and start_yr is not None and team_spec is not None and is_valid_historical_person_name(disp):
-                    rows.append(ParsedListRow(None, disp, list_title, start_yr, end_yr, team_spec, is_track_a, role_hint))
-            continue
-        matched_link = False
-        for lm in _WIKILINK_RE.finditer(chunk):
-            target = lm.group(1).strip()
-            disp = _DISAMBIG_PARENS_RE.sub("", (lm.group(2) or target).strip()).strip()
-            if is_candidate_player_link(target):
-                rows.append(ParsedListRow(target, disp, list_title, start_yr, end_yr, team_spec, is_track_a, role_hint))
-                matched_link = True
-                break
-        # Unlinked player cell in official T20I cap tables (cell 1 after cap number)
-        if not matched_link and is_t20i_cap_list and start_yr is not None and team_spec is not None:
-            cells = [c.strip() for c in re.split(r"\|\||\n\|", chunk)]
-            if len(cells) >= 4 and re.fullmatch(r"\d{1,4}", re.sub(r"[^0-9]", "", cells[0])):
-                raw_cell = re.sub(r"'''?|<[^>]+>|\{\{[^}]+\}\}", "", cells[1]).strip()
-                raw_cell = re.sub(r"^[^|]+\|", "", raw_cell).strip()
-                raw_cell = re.sub(r"[†*#]+$", "", raw_cell).strip()
-                if is_valid_historical_person_name(raw_cell):
-                    rows.append(ParsedListRow(None, raw_cell, list_title, start_yr, end_yr, team_spec, is_track_a, role_hint))
+                continue
+            # Fallback for non-Track-A (Track B) squad tables with no detected Player/Name/Cricketer column header
+            if is_track_a:
+                continue
+            row_clean = _strip_html_comments(chunk)
+            row_clean = _PAIRED_OR_SELF_REF_RE.sub(" ", row_clean)
+            row_clean = _UNPAIRED_REF_RE.sub(" ", row_clean)
+            row_clean = _strip_balanced_templates(row_clean, tpl_prefixes)
+            row_clean = _strip_media_links(row_clean)
+            row_clean = _strip_unclosed_template_tails(row_clean, tpl_prefixes)
+            sm = _SORTNAME_RE.search(row_clean)
+            if sm:
+                parsed_sn = _parse_sortname_match(sm)
+                if parsed_sn is not None and parsed_sn[0] is not None and is_candidate_player_link(parsed_sn[0]):
+                    rows.append(ParsedListRow(parsed_sn[0], parsed_sn[1], list_title, start_yr, end_yr, team_spec, is_track_a, role_hint))
+                continue
+            for lm in _WIKILINK_RE.finditer(row_clean):
+                target = lm.group(1).strip()
+                disp = _DISAMBIG_PARENS_RE.sub("", (lm.group(2) or target).strip()).strip()
+                if is_candidate_player_link(target):
+                    rows.append(ParsedListRow(target, disp, list_title, start_yr, end_yr, team_spec, is_track_a, role_hint))
+                    break
 
     return rows
 
@@ -942,12 +1809,7 @@ def _discover_category_pages(cache: SnapshotCache, root_cats: Sequence[str], max
         queue = nxt
         depth += 1
 
-    clean_lists = sorted(
-        t
-        for t in pages
-        if any(k in t.lower() for k in ("cricketer", "cricket club player", "cricket team", "captains", "first-class", "list a", "twenty20"))
-        and not any(b in t.lower() for b in EXCLUDED_LIST_TITLE_TOKENS)
-    )
+    clean_lists = sorted(t for t in pages if _is_cricket_list_title(t))
     return clean_lists
 
 
@@ -966,7 +1828,7 @@ def _discover_squad_pages(cache: SnapshotCache, queries: Sequence[str], force: b
         data = post_mediawiki_json_cached(cache, ck, params, api_url=MEDIAWIKI_API_URL, force=force, pace_seconds=0.05)
         for hit in (data.get("query") or {}).get("search") or []:
             title = str(hit.get("title") or "").strip()
-            if title and "football" not in title.lower() and "rugby" not in title.lower():
+            if title and "football" not in title.lower() and "rugby" not in title.lower() and not _is_excluded_list_title(title):
                 pages.add(title)
     return sorted(pages)
 
@@ -1034,6 +1896,7 @@ def _resolve_pageprops_batches(
         q = data.get("query") or {}
         norm_map = {n["from"]: n["to"] for n in (q.get("normalized") or []) if "from" in n and "to" in n}
         redir_map = {r["from"]: r["to"] for r in (q.get("redirects") or []) if "from" in r and "to" in r}
+        redir_frag = {r["from"]: str(r.get("tofragment") or "") for r in (q.get("redirects") or []) if "from" in r and r.get("tofragment")}
 
         page_by_title: dict[str, dict[str, Any]] = {}
         for p in (q.get("pages") or {}).values():
@@ -1041,13 +1904,24 @@ def _resolve_pageprops_batches(
             if pt:
                 page_by_title[pt] = p
 
+        blocked_frag_re = re.compile(
+            r"(?:family(?:[_\s]+and[_\s]+personal[_\s]+life)?|early[_\s]+and[_\s]+personal[_\s]+life|personal(?:[_\s]+life)?|relatives|children|sons?|daughters?|brothers?|sisters?|fathers?|mothers?|cousins?|early[_\s]+life|legacy|references|notes|see[_\s]+also|squads?|[a-z])",
+            re.IGNORECASE,
+        )
         for raw in batch:
             cur = norm_map.get(raw, raw)
+            hit_bad_frag = False
             for _ in range(4):
                 if cur in redir_map:
+                    hop_frag = redir_frag.get(cur, "")
+                    if hop_frag and blocked_frag_re.fullmatch(hop_frag.strip()):
+                        hit_bad_frag = True
+                        break
                     cur = redir_map[cur]
                 else:
                     break
+            if hit_bad_frag or cur.lower().startswith("list of "):
+                continue
             p = page_by_title.get(cur)
             if p is None:
                 continue
@@ -1171,6 +2045,7 @@ def run(
     existing_qids: set[str] | None = None,
     existing_norm_names: dict[str, list[int | None]] | None = None,
     existing_qid_gender: dict[str, str] | None = None,
+    blocked_collision_qids: set[str] | None = None,
     list_limit: int = 0,
     squad_limit: int = 0,
     force: bool = False,
@@ -1181,9 +2056,11 @@ def run(
     - existing_qids: Wikidata QIDs already in PostgreSQL.
     - existing_norm_names: normalized_name -> list of known career/birth years (for zero-homonym-collision guard).
     - existing_qid_gender: qid -> 'men'|'women' for gender-aligned roster stint attachment.
+    - blocked_collision_qids: Wikidata QIDs quarantined in ERQ (multi_qid_external_id_collision) — never silently link.
     """
     res = WikipediaListsResult()
     known_qids = {q.upper() for q in (existing_qids or set())}
+    blocked_qids = {q.upper() for q in (blocked_collision_qids or set())}
     known_norms = existing_norm_names or {}
     qid_gender_map = dict(existing_qid_gender or {})
 
@@ -1210,7 +2087,11 @@ def run(
         txt = all_wikitext.get(title)
         if not txt:
             continue
-        spec = classify_list_page_team(title) if title.lower().startswith("list of ") else None
+        spec = (
+            classify_list_page_team(title)
+            if title.lower().startswith("list of ") and _is_cricket_list_title(title)
+            else None
+        )
         if spec is not None:
             parsed_rows.extend(parse_list_wikitext(title, txt, spec, is_track_a=True))
             res.track_a_lists_parsed += 1
@@ -1228,6 +2109,14 @@ def run(
     for row in parsed_rows:
         if row.wiki_target and row.wiki_target in resolved_links:
             qid, res_title = resolved_links[row.wiki_target]
+            if (
+                row.team_spec is not None
+                and row.team_spec.competition_slug in (T20I_CAPS_ARCHIVE_COMP_META[0], WOMENS_T20I_CAPS_ARCHIVE_COMP_META[0])
+                and (qid, row.team_spec.team_name) in KNOWN_MISLINKED_T20I_CAP_LINKS
+            ):
+                continue
+            if qid in blocked_qids:
+                continue
             if qid not in known_qids and qid not in unseen_qid_to_context:
                 unseen_qid_to_context[qid] = (res_title, row.team_spec)
 
@@ -1314,12 +2203,13 @@ def run(
         existing_sl = load_enwiki_sitelinks(cache.root)
         merged_sl = dict(existing_sl)
         merged_sl.update(res.new_enwiki_sitelinks)
+        truly_new_p106 = len(set(res.new_enwiki_sitelinks) - set(existing_sl))
         write_enwiki_sitelinks(
             cache.root,
             merged_sl,
             p2697_count=prior_p2697,
             p2698_only_count=prior_p2698,
-            p106_only_count=prior_p106 + len(res.new_enwiki_sitelinks),
+            p106_only_count=prior_p106 + truly_new_p106,
         )
 
     # Emit roster_only stints for Track A rows (both known/new Wikidata QIDs AND genuine redlinks/unlinked historical players)
@@ -1328,17 +2218,20 @@ def run(
     seen_stint_keys: set[tuple[str, str, str, str]] = set()
     created_redlink_norms: dict[str, list[int]] = {}
 
+    current_year = date.today().year
     for row in parsed_rows:
         if not row.is_track_a or row.team_spec is None or row.start_year is None:
             continue
         spec = row.team_spec
-        if row.start_year <= 1800 or row.start_year > 2026:
+        if row.start_year < 1701 or row.start_year == 1800 or row.start_year > current_year:
             continue
         list_url = f"https://en.wikipedia.org/wiki/{urllib.parse.quote(row.list_title.replace(' ', '_'))}"
 
         # Case 1: Blue-linked row with verified Wikidata QID (existing or newly added)
         if row.wiki_target and row.wiki_target in resolved_links:
             qid, _ = resolved_links[row.wiki_target]
+            if qid in blocked_qids:
+                continue
             if qid not in known_qids and qid not in verified_new_qids:
                 continue
             if (
@@ -1419,7 +2312,7 @@ def run(
                 source_id="wikipedia_lists",
                 nationality=nat,
                 gender=spec.gender,
-                role=row.role_hint or "all_rounder",
+                role=row.role_hint or "unknown",
                 external_ids={"wikipedia_lists": ext_id},
                 source_url=list_url,
                 gender_verified=(spec.gender == "women"),

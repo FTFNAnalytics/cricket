@@ -4,7 +4,7 @@ import Badge from '../components/Badge.astro';
 ---
 <BaseLayout
   title="Data Sources & Open Attribution (Cricsheet, Wikidata & Wikipedia)"
-  description="Open and permitted cricket data sources powering The Long Road: Cricket, including Cricsheet.org (CC-BY 4.0), Wikidata (CC0), Wikimedia/Wikipedia (CC-BY-SA 4.0), and official national board archives."
+  description="Open and permitted cricket data sources powering The Long Road: Cricket, including Cricsheet.org (CC-BY 4.0), Wikidata (CC0), Wikimedia/Wikipedia (CC-BY-SA 4.0), and pre-1929 Public Domain archives on Internet Archive and Wikisource."
   canonicalPath="/data-sources"
 >
   <article class="card">
@@ -27,7 +27,7 @@ import Badge from '../components/Badge.astro';
             <td data-label="Source"><strong><a href="https://cricsheet.org">Cricsheet.org</a></strong></td>
             <td data-label="License"><Badge variant="green">CC-BY 4.0 · Attribution Required</Badge></td>
             <td data-label="Role">
-              Primary ball-by-ball match &amp; people backbone: <code>people.csv</code> (8-char hex identifiers + cross-keys <code>key_cricinfo</code>, <code>key_cricketarchive</code>, <code>key_cricbuzz</code>, <code>key_pulse</code>, <code>key_bcci</code>, <code>key_nvplay</code>), <code>names.csv</code> aliases, <code>venues.csv</code>, 20-key <code>advanced_stats</code> JSONB, and deduplicated match bundles across Tests, ODIs, T20Is, IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, ILT20, MLC, T20 Blast, Super Smash, BPL, LPL, Sheffield Shield, County Championship, Plunket Shield, SMAT, and Associate international tournaments.
+              Primary ball-by-ball match &amp; people backbone: <code>people.csv</code> (8-char hex identifiers + cross-keys <code>key_cricinfo</code>, <code>key_cricketarchive</code>, <code>key_cricbuzz</code>, <code>key_pulse</code>, <code>key_bcci</code>, <code>key_nvplay</code>, <code>key_bigbash</code>, <code>key_cricingif</code>, <code>key_cricketworld</code>, <code>key_cricheroes</code>, <code>key_opta</code>, <code>key_crichq</code>), <code>names.csv</code> aliases, <code>venues.csv</code>, 20-key <code>advanced_stats</code> JSONB, and deduplicated match bundles across Tests, ODIs, T20Is, IPL, WPL, BBL, WBBL, PSL, CPL, SA20, The Hundred, ILT20, MLC, T20 Blast, Super Smash, BPL, LPL, Sheffield Shield, County Championship, Plunket Shield, SMAT, and Associate international tournaments.
             </td>
           </tr>
           <tr>
@@ -41,35 +41,35 @@ import Badge from '../components/Badge.astro';
             <td data-label="Source"><strong><a href="https://en.wikipedia.org">Wikimedia / English Wikipedia</a></strong></td>
             <td data-label="License"><Badge variant="gold">CC-BY-SA 4.0 · Attribution Required</Badge></td>
             <td data-label="Role">
-              Deterministic <code>QID → enwiki</code> sitelink enrichment via the Wikimedia Action API: canonical <code>&#123;&#123;Infobox cricketer&#125;&#125;</code> batting hand, 12-value bowling style, playing role, <code>roster_only</code> domestic timelines, strictly separated historical <code>player_career_totals</code> career archives (with <code>source_url</code> &amp; <code>as_of_date</code>), official Test/ODI/T20I cap numbers, and 480+ county/state/MCC/university cricketer lists &amp; tournament squads (<code>wikipedia_lists</code>).
+              Deterministic <code>QID → enwiki</code> sitelink enrichment via the Wikimedia Action API: canonical <code>&#123;&#123;Infobox cricketer&#125;&#125;</code> batting hand, 12-value bowling style, playing role, <code>roster_only</code> domestic timelines, strictly separated historical <code>player_career_totals</code> career archives (with <code>source_url</code> &amp; <code>as_of_date</code>), official Test/ODI/T20I cap numbers, and 400+ ingested county/state/MCC/university cricketer lists &amp; tournament squads (<code>wikipedia_lists</code>; 416 unique live list pages, 482 Track A pages cached).
             </td>
           </tr>
           <tr>
             <td data-label="Source"><strong><a href="https://archive.org">Internet Archive Pre-1929 Public Domain Cricket Archives</a></strong></td>
             <td data-label="License"><Badge variant="slate">Public Domain (Pre-1929)</Badge></td>
             <td data-label="Role">
-              Strict OCR extraction from 40+ digitized pre-1929 Public Domain cricket annuals, tour books, club histories, and periodicals (including <em>Spalding’s Official Cricket Guide</em>, <em>The American Cricket Annual</em>, <em>Annals of Cricket</em>, <em>Jubilee Book of Cricket</em>, <em>W.G. Grace’s Cricket</em>, <em>Sixty Years of Canadian Cricket</em>, and early Australian, West Indian, and Indian tour records). Stored strictly as <code>roster_only</code> club appearances with zero OCR numeric stat fabrication.
+              Strict hOCR-gated extraction (<code>x_wconf &ge; 35</code>) from 75 curated pre-1929 Public Domain cricket annuals, tour books, club histories, and periodicals (catalogued 1793–1927; including <em>Spalding’s Official Cricket Guide</em>, <em>The American Cricket Annual</em>, <em>Annals of Cricket</em>, <em>Jubilee Book of Cricket</em>, <em>W.G. Grace’s Cricket</em>, <em>Sixty Years of Canadian Cricket</em>, and early Australian, South African, West Indian, and Indian tour records; 26 volumes currently contribute <code>roster_only</code> rows spanning 1860–1915, with post-1928 reprints and non-PD scans excluded). Stored strictly as <code>roster_only</code> club appearances with zero OCR numeric stat fabrication.
             </td>
           </tr>
           <tr>
-            <td data-label="Source"><strong><a href="https://www.wikipedia.org">Multilingual Wikipedia (Urdu, Hindi, Marathi, Tamil, Bengali, Telugu)</a></strong></td>
+            <td data-label="Source"><strong><a href="https://www.wikipedia.org">Multilingual Wikipedia (Urdu, Hindi, Marathi, Tamil, Bengali, Telugu, Punjabi + 25 alias-only editions)</a></strong></td>
             <td data-label="License"><Badge variant="info">CC-BY-SA 4.0</Badge></td>
             <td data-label="Role">
-              Native-script search aliases (<code>person_aliases</code>), missing Wikidata-linked cricketer discoveries, and localized infobox biographical hints attributed under CC-BY-SA 4.0.
+              Native-script search aliases (<code>person_aliases</code> across <code>ur</code>, <code>hi</code>, <code>mr</code>, <code>ta</code>, <code>bn</code>, <code>te</code>, <code>pa</code>, plus 25 alias-only Wikipedia language editions), missing Wikidata-linked cricketer discoveries, and localized infobox biographical hints attributed under CC-BY-SA 4.0.
             </td>
           </tr>
           <tr>
             <td data-label="Source"><strong><a href="https://en.wikisource.org">Wikisource Pre-1929 Public Domain Biographies</a></strong></td>
             <td data-label="License"><Badge variant="slate">Public Domain (Pre-1929)</Badge></td>
             <td data-label="Role">
-              Historical cricketer entries from the pre-1929 <em>Dictionary of National Biography</em> hosted on Wikisource, stored strictly as <code>roster_only</code> historical club records.
+              Pre-1929 reference biographies scanned across <em>Dictionary of National Biography</em> (1885–1900, 1901, 1912, and 1927 supplements), <em>The Indian Biographical Dictionary (1915)</em>, <em>Thom’s Irish Who’s Who (1923)</em>, <em>Alumni Oxonienses</em> (1500–1714, 1715–1886), <em>The Dictionary of Australasian Biography (1892)</em>, <em>Men-at-the-Bar (1885)</em>, and <em>1911 Encyclopædia Britannica</em> on Wikisource (currently 2 verified <code>roster_only</code> rows from <em>The Indian Biographical Dictionary (1915)</em> and <em>Thom’s Irish Who’s Who (1923)</em>, plus 1 quarantined entity-resolution candidate).
             </td>
           </tr>
           <tr>
-            <td data-label="Source"><strong>ICC &amp; National Boards (BCCI, CA, ECB, NZC, CSA, PCB, CWI)</strong></td>
-            <td data-label="License"><Badge variant="info">Official Public Archives</Badge></td>
+            <td data-label="Source"><strong>U19 World Cup Squads &amp; Pathway Metadata (via Wikimedia / Cricsheet)</strong></td>
+            <td data-label="License"><Badge variant="info">CC-BY-SA 4.0 / CC-BY 4.0</Badge></td>
             <td data-label="Role">
-              U19 World Cup squads (Men’s 1998–2026 &amp; Women’s 2023–2025), Ranji Trophy, CSA 4-Day Series, Australian Premier/Grade Cricket, and Associate Nation pathway governance metadata.
+              Men’s (1988, 1998–2026) and Women’s (2023–2025) U19 World Cup squad lists stored under source key <code>icc_official</code> with English Wikipedia squad-page provenance URLs (plus 3 Cricsheet-referenced 2008/2010 rows), alongside Ranji Trophy, CSA 4-Day Series, and Australian Premier/Grade rosters sourced from Wikimedia and Wikidata rather than direct board scraping. Proprietary board databases are excluded (see below).
             </td>
           </tr>
         </tbody>
@@ -85,10 +85,26 @@ import Badge from '../components/Badge.astro';
         <strong>Wikidata (CC0 1.0):</strong> Structured entity identifiers, schools, clubs, and biographical statements are derived from <a href="https://www.wikidata.org">Wikidata</a> under the CC0 1.0 Universal Public Domain Dedication.
       </li>
       <li>
-        <strong>Wikipedia / Wikimedia Contributors (CC-BY-SA 4.0):</strong> Historical career-level archive tables (<code>player_career_totals</code>), playing styles, official cap lists, county/state/club cricketer lists, lead-prose club links, and multilingual native-script aliases incorporate text and structured data from English, Urdu, Hindi, Marathi, Tamil, Bengali, and Telugu Wikipedia contributors licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA 4.0</a>. Every career archive row links directly back to its source article URL.
+        <strong>Wikipedia / Wikimedia Contributors (CC-BY-SA 4.0):</strong> Historical career-level archive tables (<code>player_career_totals</code>), playing styles, official cap lists, county/state/club cricketer lists, lead-prose club links, and multilingual native-script aliases incorporate text and structured data from English, Urdu, Hindi, Marathi, Tamil, Bengali, Telugu, Punjabi, and 25 additional alias-only Wikipedia language-edition contributors licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA 4.0</a>. Every career archive row links directly back to its source article URL.
       </li>
       <li>
-        <strong>Internet Archive &amp; Wikisource Pre-1929 Public Domain Works:</strong> Historical 1780–1928 English, Australian, North American, Canadian, West Indian, and Indian club rosters are extracted from digitized pre-1929 Public Domain cricket publications hosted by the <a href="https://archive.org">Internet Archive</a> and <a href="https://en.wikisource.org">Wikisource</a>, with direct item provenance links and strictly <code>roster_only</code> coverage.
+        <strong>Internet Archive &amp; Wikisource Pre-1929 Public Domain Works:</strong> Historical club rosters (currently 1860–1915 in the live database, drawn from 75 curated publications catalogued 1793–1927 plus 8 pre-1929 Wikisource reference works) covering English, Australian, South African, North American, Canadian, West Indian, Irish, and Indian cricket are extracted from digitized pre-1929 Public Domain works hosted by the <a href="https://archive.org">Internet Archive</a> and <a href="https://en.wikisource.org">Wikisource</a>, with direct item provenance links and strictly <code>roster_only</code> coverage.
+      </li>
+    </ul>
+
+    <h2>Excluded, Restricted &amp; Pending-Permission Sources</h2>
+    <ul>
+      <li>
+        <strong>Excluded proprietary / ToS-restricted archives (not scraped):</strong> BCCI (<code>bcci.tv</code>), IPL/WPL, SA20, Cricket Australia, <code>archive.nzc.nz</code>, <code>archive.cricketscotland.com</code>, and <code>womenscrickethistory.org</code>.
+      </li>
+      <li>
+        <strong>Anti-bot, API-key-gated, or unavailable sources (never bypassed):</strong> ESPNcricinfo, CricketArchive, Cricbuzz, CricHeroes, CricClubs, HowSTAT, PlayHQ, Play-Cricket API, CSA, PCB, Trove v3, Papers Past, LOC Chronicling America, HathiTrust <code>babel</code>, Gallica, Europeana, NLW, BNA, Cambridge Digital Library, Google Books, and DPLA.
+      </li>
+      <li>
+        <strong>Pre-1929 Public Domain exclusions:</strong> Post-1928 or copyrighted DLI reprints and non-cricket/garbled scans are permanently excluded and audited (<code>in.ernet.dli.2015.460809</code>, <code>in.ernet.dli.2015.239200</code>, <code>in.ernet.dli.2015.233369</code>, <code>dli.ernet.5689</code>, <code>dli.ernet.27900</code>, <code>412709</code>, <code>249622</code>, <code>418616</code>, <code>317367</code>, and sentinel-dated <code>britcher-samuel_1800</code>).
+      </li>
+      <li>
+        <strong>Pending courtesy outreach:</strong> Pre-1929 Public Domain archives hosted at <code>archive.acscricket.com</code> (<em>Cricket: A Weekly Record of the Game</em>, 1882–1914, and <em>JLCA</em>, 1872–1900) are deferred pending courtesy outreach to the Association of Cricket Statisticians and Historians (<code>secretary@acscricket.com</code>) prior to any bulk fetch; modern copyright ACS PDFs remain excluded.
       </li>
     </ul>
   </article>

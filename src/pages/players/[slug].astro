@@ -53,7 +53,7 @@ const roleSlugMap: Record<string, string> = {
   bowler: 'specialist-bowlers',
   all_rounder: 'all-rounders',
 };
-const roleSlug = roleSlugMap[player.role] ?? 'all-rounders';
+const roleSlug = roleSlugMap[player.role];
 const birthCitySlug = player.birthCity ? slugifySegment(player.birthCity) : '';
 
 // Official numbered international caps
@@ -128,7 +128,7 @@ const extKeys = [
 
   <section class="hero">
     <div class="hero-eyebrow">
-      {player.nationality} · {player.gender === 'women' ? 'Women’s Cricket' : 'Men’s Cricket'} · {formatRoleLabel(player.role)}
+      {player.nationality} · {player.gender === 'women' ? 'Women’s Cricket' : 'Men’s Cricket'} · {player.role === 'unknown' ? 'Cricketer' : formatRoleLabel(player.role)}
     </div>
     <h1>{player.fullName}</h1>
     <p>{player.pathwaySummary}</p>
@@ -156,7 +156,9 @@ const extKeys = [
       {careerArchive.length > 0 && (
         <a class="badge badge-gold" href="#career-archive">Verified Career Archive ↓</a>
       )}
-      <a class="badge badge-slate" href={`/roles/${roleSlug}`}>{formatRoleLabel(player.role)} Hub</a>
+      {roleSlug && (
+        <a class="badge badge-slate" href={`/roles/${roleSlug}`}>{formatRoleLabel(player.role)} Hub</a>
+      )}
       <Badge variant="slate">{formatEvidenceTierLabel(summary.evidenceTier)}</Badge>
     </div>
   </section>

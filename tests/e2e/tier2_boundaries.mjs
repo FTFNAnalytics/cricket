@@ -1669,7 +1669,7 @@ export const tests = [
     title: 'all_rounder role skew boundary (< 50%, down from 67.5%) with balanced specialist shares',
     modes: ['live'],
     async run({ db }) {
-      const rows = await db.rows(`SELECT role, COUNT(*)::int AS cnt FROM persons GROUP BY role`);
+      const rows = await db.rows(`SELECT role, COUNT(*)::int AS cnt FROM persons WHERE role <> 'unknown' GROUP BY role`);
       const byRole = new Map(rows.map((r) => [r.role, Number(r.cnt)]));
       const total = [...byRole.values()].reduce((a, b) => a + b, 0);
       assert.ok(total > 0);
@@ -1679,10 +1679,10 @@ export const tests = [
       const bowlShare = (byRole.get('bowler') || 0) / total;
       const wkShare = (byRole.get('wicketkeeper') || 0) / total;
 
-      assert.ok(arShare < 0.5, `all_rounder share ${(arShare * 100).toFixed(1)}% still >= 50% (baseline 67.5%)`);
-      assert.ok(batShare >= 0.15, `batter share ${(batShare * 100).toFixed(1)}% < 15%`);
-      assert.ok(bowlShare >= 0.2, `bowler share ${(bowlShare * 100).toFixed(1)}% < 20%`);
-      assert.ok(wkShare >= 0.03, `wicketkeeper share ${(wkShare * 100).toFixed(1)}% < 3%`);
+      assert.ok(arShare < 0.5, `classified all_rounder share ${(arShare * 100).toFixed(1)}% still >= 50% (baseline 67.5%)`);
+      assert.ok(batShare >= 0.15, `classified batter share ${(batShare * 100).toFixed(1)}% < 15%`);
+      assert.ok(bowlShare >= 0.2, `classified bowler share ${(bowlShare * 100).toFixed(1)}% < 20%`);
+      assert.ok(wkShare >= 0.03, `classified wicketkeeper share ${(wkShare * 100).toFixed(1)}% < 3%`);
     },
   }),
 

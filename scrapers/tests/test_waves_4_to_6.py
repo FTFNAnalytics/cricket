@@ -105,6 +105,16 @@ H. Trumble, Melbourne
             "William Gilbert Grace",
         )
 
+    def test_m7_oxford_cambridge_and_format_consistency(self) -> None:
+        self.assertNotIn("oxford", internet_archive_pd.VERIFIED_HISTORICAL_CLUBS)
+        self.assertNotIn("cambridge", internet_archive_pd.VERIFIED_HISTORICAL_CLUBS)
+        self.assertIn(("oxford", "England"), internet_archive_pd.COUNTRY_SCOPED_HISTORICAL_CLUBS)
+        self.assertIn(("cambridge", "England"), internet_archive_pd.COUNTRY_SCOPED_HISTORICAL_CLUBS)
+        self.assertNotIn("oxford", internet_archive_pd.OCR_STOPWORDS)
+        self.assertNotIn("cambridge", internet_archive_pd.OCR_STOPWORDS)
+        self.assertNotIn("victoria", internet_archive_pd.VERIFIED_HISTORICAL_CLUBS)
+        self.assertNotIn("london", internet_archive_pd.VERIFIED_HISTORICAL_CLUBS)
+
 
 if __name__ == "__main__":
     unittest.main()

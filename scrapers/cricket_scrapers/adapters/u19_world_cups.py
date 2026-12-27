@@ -25,6 +25,7 @@ class U19PageSpec:
 
 
 U19_PAGES: tuple[U19PageSpec, ...] = (
+    U19PageSpec(1988, "men", "1988 Youth Cricket World Cup"),
     U19PageSpec(1998, "men", "1998 Under-19 Cricket World Cup squads"),
     U19PageSpec(2000, "men", "2000 Under-19 Cricket World Cup squads"),
     U19PageSpec(2002, "men", "2002 Under-19 Cricket World Cup squads"),
@@ -44,40 +45,166 @@ U19_PAGES: tuple[U19PageSpec, ...] = (
     U19PageSpec(2025, "women", "2025 ICC Under-19 Women's T20 World Cup squads"),
 )
 
+_CR19_CODE_TO_NATION: dict[str, str] = {
+    "AUS": "Australia",
+    "BAN": "Bangladesh",
+    "ENG": "England",
+    "IND": "India",
+    "IRE": "Ireland",
+    "LKA": "Sri Lanka",
+    "NZL": "New Zealand",
+    "PAK": "Pakistan",
+    "RSA": "South Africa",
+    "SAF": "South Africa",
+    "SCO": "Scotland",
+    "SRI": "Sri Lanka",
+    "WI": "West Indies",
+    "WIN": "West Indies",
+    "ZIM": "Zimbabwe",
+}
+
 _HEADING_RE = re.compile(r"^={2,4}\s*(.+?)\s*={2,4}\s*$")
 _LINK_RE = re.compile(r"\[\[([^\]|#]+)(?:\|([^\]]+))?\]\]")
-_IGNORE_SECTIONS = {"references", "external links", "see also", "notes", "background", "group a", "group b", "group c", "group d", "squads", "contents"}
+_IGNORE_SECTIONS = {
+    "references",
+    "external links",
+    "see also",
+    "notes",
+    "background",
+    "group a",
+    "group b",
+    "group c",
+    "group d",
+    "squads",
+    "contents",
+    "final",
+    "finals",
+    "semi-finals",
+    "semifinals",
+    "quarter-finals",
+    "quarterfinals",
+    "round-robin",
+    "points table",
+    "knockout stage",
+    "statistics",
+    "statistical leaders",
+    "leading run-scorers",
+    "leading wicket-takers",
+    "venues",
+    "qualification",
+    "format",
+    "tournament",
+    "third place play-off",
+    "third-place play-off",
+    "plate",
+    "super league",
+    "warmup",
+    "warm-up matches",
+}
 _IGNORE_TITLE_PREFIXES = ("file:", "image:", "category:", "wikipedia:", "template:", "help:", "list of ")
+
+
+def _parse_table_header_nation(line: str) -> str | None:
+    """Parse a wikitable header cell like `! width=25% | {{cr19|AUS}}<ref>...</ref>` or `! width=25% | ICC Associates`."""
+    body = line.lstrip("!").strip()
+    body = re.sub(r"<ref[^>]*>.*?</ref>|<ref[^/>]*/>", "", body, flags=re.IGNORECASE | re.DOTALL)
+    if "|" in body and "{{" not in body.split("|", 1)[0]:
+        body = body.split("|", 1)[1].strip()
+    cr_match = re.search(r"\{\{\s*cr(?:19|u19|-rt)?\s*\|\s*([^|}\n]+)", body, re.IGNORECASE)
+    if cr_match:
+        tok = cr_match.group(1).strip()
+        return _CR19_CODE_TO_NATION.get(tok.upper(), tok)
+    cleaned = re.sub(r"<[^>]+>|\{\{[^}]+\}\}", "", body).strip()
+    cleaned = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", cleaned)
+    cleaned = re.sub(r"\[\[([^\]]+)\]\]", r"\1", cleaned).strip()
+    if cleaned.lower() == "icc associates":
+        return "ICC Associates"
+    return None
+
+
+def _extract_player_link_from_line(line: str) -> tuple[str, str] | None:
+    for lm in _LINK_RE.finditer(line):
+        title = lm.group(1).strip()
+        display = (lm.group(2) or title).strip()
+        low_t = title.lower()
+        if any(low_t.startswith(p) for p in _IGNORE_TITLE_PREFIXES):
+            continue
+        if any(k in low_t for k in ("cricket", "world cup", "captain", "wicket-keeper", "batsman", "bowler", "all-rounder", "batting", "bowling", "handed")):
+            if "(cricketer" not in low_t:
+                continue
+        return (title, display)
+    return None
 
 
 def extract_u19_squad_links_from_wikitext(wikitext: str) -> dict[str, list[tuple[str, str]]]:
     """
     Parse Wikipedia U19 squad wikitext into {nation_name: [(wiki_article_title, display_name), ...]}.
+    Supports both section-per-nation pages (1998-2026) and multi-column table-header squads (1988).
     """
     squads: dict[str, list[tuple[str, str]]] = {}
     current_nation: str | None = None
+    in_squads_section = False
+    header_nations: list[str] = []
+    col_idx = -1
+    collecting_headers = False
 
     for raw_line in wikitext.splitlines():
         line = raw_line.strip()
         hm = _HEADING_RE.match(line)
         if hm:
             raw_h = hm.group(1)
-            # Extract nation from {{cr|Afghanistan|...}} or {{cr19|India|...}} templates before stripping templates
             cr_match = re.search(r"\{\{\s*cr(?:19|u19|-rt)?\s*\|\s*([^|}\n]+)", raw_h, re.IGNORECASE)
             if cr_match:
-                heading = cr_match.group(1).strip()
+                tok = cr_match.group(1).strip()
+                heading = _CR19_CODE_TO_NATION.get(tok.upper(), tok)
             else:
                 heading = re.sub(r"<[^>]+>", "", raw_h)
                 heading = re.sub(r"\{\{[^}]+\}\}", "", heading).strip()
                 heading = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", heading)
                 heading = re.sub(r"\[\[([^\]]+)\]\]", r"\1", heading).strip()
             low = heading.lower()
+            in_squads_section = low == "squads"
+            header_nations = []
+            col_idx = -1
+            collecting_headers = False
             if not heading or low in _IGNORE_SECTIONS or low.startswith("group "):
                 current_nation = None
             else:
                 current_nation = heading
                 squads.setdefault(current_nation, [])
             continue
+
+        # Multi-column wikitable squad layout (e.g., 1988 Youth Cricket World Cup)
+        if in_squads_section:
+            if line == "|}":
+                in_squads_section = False
+                header_nations = []
+                col_idx = -1
+                collecting_headers = False
+                continue
+            if line.startswith("|-"):
+                col_idx = -1
+                collecting_headers = False
+                continue
+            if line.startswith("!"):
+                if not collecting_headers:
+                    header_nations = []
+                    collecting_headers = True
+                parsed_nation = _parse_table_header_nation(line)
+                if parsed_nation:
+                    header_nations.append(parsed_nation)
+                    squads.setdefault(parsed_nation, [])
+                continue
+            if header_nations and line.startswith("|"):
+                col_idx += 1
+                continue
+            if header_nations and 0 <= col_idx < len(header_nations) and line.startswith("*"):
+                if "coach" in line.lower():
+                    continue
+                lnk = _extract_player_link_from_line(line)
+                if lnk is not None:
+                    squads[header_nations[col_idx]].append(lnk)
+                continue
 
         if not current_nation:
             continue
@@ -87,18 +214,9 @@ def extract_u19_squad_links_from_wikitext(wikitext: str) -> dict[str, list[tuple
         if "coach" in line.lower() and not line.startswith("|"):
             continue
 
-        for lm in _LINK_RE.finditer(line):
-            title = lm.group(1).strip()
-            display = (lm.group(2) or title).strip()
-            low_t = title.lower()
-            if any(low_t.startswith(p) for p in _IGNORE_TITLE_PREFIXES):
-                continue
-            if any(k in low_t for k in ("cricket", "world cup", "captain", "wicket-keeper", "batsman", "bowler", "all-rounder", "batting", "bowling", "handed")):
-                # Keep disambiguated player pages like "John Smith (cricketer)"!
-                if "(cricketer" not in low_t:
-                    continue
-            squads[current_nation].append((title, display))
-            break  # Only take the first player link per row/bullet
+        lnk = _extract_player_link_from_line(line)
+        if lnk is not None:
+            squads[current_nation].append(lnk)
 
     return {k: v for k, v in squads.items() if len(v) >= 5}
 
@@ -214,12 +332,16 @@ def run_wikimedia_u19(
     years: list[int] | None = None,
     force: bool = False,
     known_qids: set[str] | None = None,
+    qid_to_birth_year: dict[str, int] | None = None,
 ) -> tuple[AdapterResult, int]:
     """
-    Fetch historical Men's (1998-2026) and Women's (2023-2025) U19 World Cup squads from Wikipedia,
+    Fetch historical Men's (1988-2026) and Women's (2023-2025) U19 World Cup squads from Wikipedia,
     deterministically join every player via Wikidata QID -> Cricsheet hex ID or known DB Wikidata QID,
     and return verified roster_only stints + u19_world_cup honors (plus count of unmatched players for audit).
     """
+    import logging
+
+    log = logging.getLogger(__name__)
     selected = [p for p in U19_PAGES if not years or p.year in years]
     parsed_pages: list[tuple[U19PageSpec, dict[str, list[tuple[str, str]]]]] = []
     all_titles: list[str] = []
@@ -249,6 +371,7 @@ def run_wikimedia_u19(
             continue
 
     title_to_qid = resolve_wiki_titles_to_qids(all_titles, cache=cache, force=force)
+    birth_year_map = {k.upper(): v for k, v in (qid_to_birth_year or {}).items()}
 
     result = AdapterResult(adapter_name="u19_world_cups")
     unmatched = 0
@@ -272,6 +395,18 @@ def run_wikimedia_u19(
                 if not hex_id and not is_known_wd:
                     unmatched += 1
                     continue
+                if qid:
+                    byr = birth_year_map.get(qid.upper())
+                    if byr is not None and not (13 <= (spec.year - byr) <= 21):
+                        log.warning(
+                            "U19 age outlier (check Wikidata P569 or redirect link): %s (%s) cohort=%s team=%s birth_year=%s age=%s",
+                            display,
+                            qid,
+                            spec.year,
+                            team_name,
+                            byr,
+                            spec.year - byr,
+                        )
                 dedup_id = hex_id or qid
                 assert dedup_id is not None
                 if (dedup_id, team_slug) in seen_player_team:

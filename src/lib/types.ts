@@ -17,7 +17,7 @@ export type CoverageStatus =
 
 export type Gender = 'men' | 'women';
 
-export type PlayerRole = 'batter' | 'bowler' | 'all_rounder' | 'wicketkeeper';
+export type PlayerRole = 'batter' | 'bowler' | 'all_rounder' | 'wicketkeeper' | 'unknown';
 
 export type EvidenceTier = 'A' | 'B' | 'C' | 'D';
 

@@ -55,6 +55,7 @@ export function formatRoleLabel(role: PlayerRole): string {
     bowler: 'Bowler',
     all_rounder: 'All-Rounder',
     wicketkeeper: 'Wicketkeeper',
+    unknown: 'Unknown',
   };
   return labels[role] ?? role;
 }
@@ -193,7 +194,7 @@ export function buildPlayerPathwaySummary(
   summary: PlayerCareerSummary,
   careerArchive: readonly PlayerCareerArchiveRow[] = [],
 ): string {
-  const roleLabel = formatRoleLabel(player.role).toLowerCase();
+  const roleLabel = player.role === 'unknown' ? 'cricketer' : formatRoleLabel(player.role).toLowerCase();
   const genderPrefix = player.gender === 'women' ? 'Women’s' : 'Men’s';
   const nat = player.nationality && player.nationality !== 'Unknown' ? player.nationality : 'International';
 

@@ -13,12 +13,13 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..cache import SnapshotCache
-from ..http import fetch_bytes
+from ..http import MEDIAWIKI_API_URL, fetch_bytes, post_mediawiki_json_cached
 from ..models import CompetitionSeasonMeta, Gender, HonorRecord, PersonRecord, PlayerSeasonAggregate
 from ..normalize import (
     DIRECT_COUNTRY_ALIASES,
     is_valid_wikidata_qid,
     normalize_cricket_nationality,
+    normalize_name,
     slugify,
     strip_diacritics,
 )
@@ -29,11 +30,19 @@ from .wikidata_origins import (
 )
 
 # ---------------------------------------------------------------------------
-# Wikidata P21 Gender QIDs & UK Constituent Nation QIDs
+# Wikidata P21 Gender QIDs, UK Constituent Nation QIDs & Label/School Guards
 # ---------------------------------------------------------------------------
 
 FEMALE_P21_QIDS: frozenset[str] = frozenset({"Q6581072", "Q1052281"})
 MALE_P21_QIDS: frozenset[str] = frozenset({"Q6581097", "Q2449503"})
+
+# Known upstream Wikidata label vandalism overrides (never silently merge homonyms).
+KNOWN_VANDALIZED_WIKIDATA_LABELS: dict[str, str] = {
+    "Q6847225": "Mike Hesson",  # English label/alias vandalized to 'Luke Ronchi' (enwiki=Mike Hesson, P2697=37472)
+}
+
+# Reject museums/galleries mislinked via P69 (do NOT exclude Hospital/Cathedral schools!).
+_NON_SCHOOL_NAME_RE = re.compile(r"\b(?:museums?|galleries|gallery)\b", re.IGNORECASE)
 
 UK_NATION_QID_MAP: dict[str, str] = {
     "Q21": "England",
@@ -1264,7 +1273,7 @@ def fetch_bulk_cricketer_registry(
     # Build PersonRecords deterministically
     people: list[PersonRecord] = []
     for qid in sorted(all_kept_qids):
-        full_name = _select_best_label(qid, en_labels, mul_labels, enwiki_sitelinks)
+        full_name = KNOWN_VANDALIZED_WIKIDATA_LABELS.get(qid) or _select_best_label(qid, en_labels, mul_labels, enwiki_sitelinks)
         if not full_name:
             continue
 
@@ -1430,6 +1439,7 @@ def fetch_bulk_schools(cache: SnapshotCache, force: bool = False) -> list[School
         q_meta = f"""
         SELECT ?school ?schoolLabel ?countryLabel WHERE {{
           VALUES ?school {{ {vals} }}
+          FILTER NOT EXISTS {{ ?school wdt:P31/wdt:P279* wd:Q33506 . }}
           OPTIONAL {{ ?school wdt:P17 ?country . }}
           SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en,mul". }}
         }}
@@ -1450,6 +1460,8 @@ def fetch_bulk_schools(cache: SnapshotCache, force: bool = False) -> list[School
             if sq not in school_meta:
                 continue
             sname, country = school_meta[sq]
+            if _NON_SCHOOL_NAME_RE.search(sname):
+                continue
             t_type = _classify_school_type(sname)
             s_slug = slugify(sname)
             candidates.append((t_type == "university", s_slug, sname, t_type, country))
@@ -2041,4 +2053,496 @@ def match_venues_to_wikidata_countries(
                 updates[slug] = (matched_country, opt_city)
 
     return updates
+
+
+# ---------------------------------------------------------------------------
+# Targeted Milestone M8 Wikidata Delta Ingestion (Open CC0 + enwiki CC-BY-SA)
+# ---------------------------------------------------------------------------
+
+WIKIDATA_API_URL = "https://www.wikidata.org/w/api.php"
+
+_NON_PLAYER_DELTA_DESC_RE = re.compile(
+    r"\b(?:umpire|referee|commentator|journalist|coach|administrator|footballer|rugby|politician|actor|broadcaster|selector|manager|writer|author|surgeon|doctor|professor|historian|librarian|soldier|officer|priest|clergyman|lawyer|barrister|judge|architect|artist|musician|singer|heckler|barracker|spectator|mathematician|statistician|businessman|businessperson|entrepreneur|athletics|sprinter|runner|swimmer|boxer|cyclist)\b",
+    re.IGNORECASE,
+)
+_NON_PLAYER_DELTA_P106_QIDS: frozenset[str] = frozenset({"Q2143894"})  # cricket umpire
+
+ASSOCIATE_DELTA_TITLES: tuple[str, ...] = (
+    "Iman Dozy",
+    "Jan Hisgen",
+    "Jawaid Iqbal (cricketer)",
+    "Justin Donawa",
+    "Crishan Kalugamage",
+    "Scott van Breda",
+    "Ronald Lutaaya",
+    "Olipa Gerald",
+    "Harinder Singh Sekhon",
+    "Thomas William Kirkwood",
+)
+
+_LATIN_LABEL_LANGS: tuple[str, ...] = ("en", "mul", "fr", "de", "es", "nl", "pt", "it", "af", "da", "sv", "ca", "pl", "id", "ms", "vi")
+_DELTA_DISAMBIG_RE = re.compile(r"\s*\([^)]*\)\s*$")
+_QID_ONLY_RE = re.compile(r"^Q\d+$")
+
+
+@dataclass(slots=True)
+class WikidataDeltaResult:
+    people: list[PersonRecord] = field(default_factory=list)
+    new_enwiki_sitelinks: dict[str, str] = field(default_factory=dict)
+    erq_candidates: list[dict[str, Any]] = field(default_factory=list)
+    stats: dict[str, int] = field(default_factory=dict)
+
+
+def _norm_enwiki_title(title: str) -> str:
+    return re.sub(r"\s+", " ", (title or "").replace("_", " ").strip()).casefold()
+
+
+def is_clean_p2697_delta_description(desc: str | None) -> bool:
+    """Return True if an English Wikidata description does not mark a non-player role (umpire/coach/etc.)."""
+    if not desc:
+        return True
+    return not bool(_NON_PLAYER_DELTA_DESC_RE.search(desc))
+
+
+def _delta_claim_qids(claims: dict[str, Any], prop: str) -> list[str]:
+    out: list[str] = []
+    for stmt in claims.get(prop) or []:
+        dv = ((stmt.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+        if isinstance(dv, dict) and isinstance(dv.get("id"), str):
+            q = dv["id"].strip().upper()
+            if is_valid_wikidata_qid(q):
+                out.append(q)
+    return out
+
+
+def _delta_claim_strings(claims: dict[str, Any], prop: str) -> list[str]:
+    out: list[str] = []
+    for stmt in claims.get(prop) or []:
+        dv = ((stmt.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+        if isinstance(dv, str) and dv.strip():
+            out.append(dv.strip())
+    return out
+
+
+def _delta_pick_latin_name(qid: str, entity: dict[str, Any]) -> str | None:
+    if qid in KNOWN_VANDALIZED_WIKIDATA_LABELS:
+        return KNOWN_VANDALIZED_WIKIDATA_LABELS[qid]
+    labels = entity.get("labels") or {}
+    for lang in _LATIN_LABEL_LANGS:
+        val = ((labels.get(lang) or {}).get("value") or "").strip()
+        if val and not _QID_ONLY_RE.match(val):
+            cleaned = _DELTA_DISAMBIG_RE.sub("", val).strip()
+            if cleaned and any("a" <= ch.lower() <= "z" for ch in cleaned) and slugify(cleaned):
+                return cleaned
+    enwiki_title = ((entity.get("sitelinks") or {}).get("enwiki") or {}).get("title")
+    if isinstance(enwiki_title, str) and enwiki_title.strip():
+        cleaned = _DELTA_DISAMBIG_RE.sub("", enwiki_title.strip()).strip()
+        if cleaned and slugify(cleaned):
+            return cleaned
+    return None
+
+
+def _resolve_enwiki_titles_to_qids(
+    titles: Sequence[str],
+    cache: SnapshotCache,
+    *,
+    force: bool = False,
+) -> dict[str, str]:
+    import hashlib
+    out: dict[str, str] = {}
+    ordered = sorted({t.strip() for t in titles if t and t.strip()})
+    for i in range(0, len(ordered), 50):
+        batch = ordered[i : i + 50]
+        ck = f"wddelta:pp:{hashlib.sha256('|'.join(batch).encode('utf-8')).hexdigest()[:18]}"
+        try:
+            payload = post_mediawiki_json_cached(
+                cache,
+                ck,
+                {
+                    "action": "query",
+                    "titles": "|".join(batch),
+                    "prop": "pageprops",
+                    "ppprop": "wikibase_item|disambiguation",
+                    "redirects": "1",
+                    "format": "json",
+                    "formatversion": "2",
+                },
+                api_url=MEDIAWIKI_API_URL,
+                force=force,
+                pace_seconds=0.1,
+            )
+        except Exception:  # noqa: BLE001
+            continue
+        qobj = payload.get("query") or {}
+        norm_map = {_norm_enwiki_title(n["from"]): str(n["to"]) for n in (qobj.get("normalized") or []) if "from" in n and "to" in n}
+        redir_map: dict[str, str] = {}
+        frag_sources: set[str] = set()
+        for r in qobj.get("redirects") or []:
+            if "from" in r and "to" in r:
+                sn = _norm_enwiki_title(str(r["from"]))
+                if r.get("tofragment"):
+                    frag_sources.add(sn)
+                else:
+                    redir_map[sn] = str(r["to"])
+        pages_by_title = {
+            _norm_enwiki_title(str(p.get("title") or "")): p
+            for p in (qobj.get("pages") or [])
+            if p.get("title") and not p.get("missing")
+        }
+        for raw in batch:
+            cur = raw
+            hit_frag = False
+            for _ in range(5):
+                k = _norm_enwiki_title(cur)
+                if k in frag_sources:
+                    hit_frag = True
+                    break
+                if k in norm_map:
+                    cur = norm_map[k]
+                elif k in redir_map:
+                    cur = redir_map[k]
+                else:
+                    break
+            if hit_frag:
+                continue
+            p = pages_by_title.get(_norm_enwiki_title(cur))
+            if not p:
+                continue
+            final_t = str(p.get("title") or "").strip()
+            if final_t.lower().startswith("list of ") or final_t.lower().endswith(" squads"):
+                continue
+            pp = p.get("pageprops") or {}
+            if "disambiguation" in pp:
+                continue
+            qid = str(pp.get("wikibase_item") or "").strip().upper()
+            if is_valid_wikidata_qid(qid):
+                out[final_t] = qid
+    return out
+
+
+def _fetch_infobox_cricketer_new_titles(
+    cache: SnapshotCache,
+    known_enwiki_sitelinks: dict[str, str],
+    *,
+    force: bool = False,
+) -> list[str]:
+    """Fetch enwiki Template:Infobox cricketer (+ redirects) transclusions not in cached sitelinks."""
+    import hashlib
+    known_norm = {_norm_enwiki_title(t) for t in known_enwiki_sitelinks.values()}
+    templates = ["Template:Infobox cricketer"]
+    try:
+        redir_payload = post_mediawiki_json_cached(
+            cache,
+            "wddelta:infobox_redirs",
+            {
+                "action": "query",
+                "titles": "Template:Infobox cricketer",
+                "prop": "redirects",
+                "rdnamespace": "10",
+                "rdlimit": "500",
+                "format": "json",
+                "formatversion": "2",
+            },
+            api_url=MEDIAWIKI_API_URL,
+            force=force,
+            pace_seconds=0.1,
+        )
+        for p in (redir_payload.get("query") or {}).get("pages") or []:
+            for r in p.get("redirects") or []:
+                rt = str(r.get("title") or "").strip()
+                if rt and rt not in templates:
+                    templates.append(rt)
+    except Exception:  # noqa: BLE001
+        pass
+
+    new_titles: set[str] = set()
+    for tmpl in templates:
+        eicontinue: str | None = None
+        while True:
+            params: dict[str, str] = {
+                "action": "query",
+                "list": "embeddedin",
+                "eititle": tmpl,
+                "einamespace": "0",
+                "eilimit": "500",
+                "format": "json",
+                "formatversion": "2",
+            }
+            if eicontinue:
+                params["eicontinue"] = eicontinue
+            ei_token = f"{tmpl}|{eicontinue or ''}"
+            ck = f"wddelta:ei:{hashlib.sha256(ei_token.encode('utf-8')).hexdigest()[:18]}"
+            try:
+                payload = post_mediawiki_json_cached(
+                    cache, ck, params, api_url=MEDIAWIKI_API_URL, force=force, pace_seconds=0.12
+                )
+            except Exception:  # noqa: BLE001
+                break
+            for row in (payload.get("query") or {}).get("embeddedin") or []:
+                title = str(row.get("title") or "").strip()
+                if title and _norm_enwiki_title(title) not in known_norm:
+                    new_titles.add(title)
+            eicontinue = (payload.get("continue") or {}).get("eicontinue")
+            if not eicontinue:
+                break
+    return sorted(new_titles)
+
+
+def _fetch_delta_entities(
+    qids: Sequence[str],
+    cache: SnapshotCache,
+    *,
+    force: bool = False,
+) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    ordered = sorted({q.upper() for q in qids if is_valid_wikidata_qid(q)})
+    langs = "en|mul|hi|ur|mr|ta|bn|te|ml|kn|si|ne|pa|arz|fr|de|es|nl|pt|it|af|da|sv"
+    for i in range(0, len(ordered), 50):
+        batch = ordered[i : i + 50]
+        url = (
+            f"{WIKIDATA_API_URL}?action=wbgetentities&ids={'|'.join(batch)}"
+            f"&props=claims|labels|descriptions|sitelinks&languages={langs}&format=json"
+        )
+        try:
+            raw = fetch_bytes(url, cache=cache, suffix=".json", force=force, timeout=30)
+            payload = json.loads(raw.decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        for qid, ent in (payload.get("entities") or {}).items():
+            if isinstance(ent, dict) and "missing" not in ent:
+                out[qid.upper()] = ent
+    return out
+
+
+def fetch_targeted_wikidata_delta(
+    cache: SnapshotCache,
+    *,
+    existing_qids: set[str] | None = None,
+    existing_cricinfo_ids: set[str] | None = None,
+    existing_ca_ids: set[str] | None = None,
+    existing_norm_dobs: dict[tuple[str, str], list[str]] | None = None,
+    known_enwiki_sitelinks: dict[str, str] | None = None,
+    associate_titles: Sequence[str] = ASSOCIATE_DELTA_TITLES,
+    force: bool = False,
+) -> WikidataDeltaResult:
+    """
+    Targeted Milestone M8 Wikidata/enwiki delta sweep covering 4 strictly filtered pools:
+      1. Net-new enwiki Template:Infobox cricketer transclusions (P31=Q5 + player signal).
+      2. P2697 humans lacking P106=Q12299841 (strictly excluding umpires/coaches/admins/etc.).
+      3. P106=Q12299841 humans lacking en/mul labels (strict P2697/P2698/DOB+name dedup -> ERQ).
+      4. Associate category titles verified via wbgetentities (P31=Q5 + player signal).
+    """
+    res = WikidataDeltaResult()
+    known_q = {q.upper() for q in (existing_qids or set())}
+    known_ci = set(existing_cricinfo_ids or set())
+    known_ca = set(existing_ca_ids or set())
+    known_nd = dict(existing_norm_dobs or {})
+    known_sl = dict(known_enwiki_sitelinks or {})
+
+    pool_by_qid: dict[str, str] = {}
+    enwiki_by_qid: dict[str, str] = {}
+
+    # Pool 1: net-new Template:Infobox cricketer transclusions
+    ib_new_titles = _fetch_infobox_cricketer_new_titles(cache, known_sl, force=force)
+    ib_title_to_qid = _resolve_enwiki_titles_to_qids(ib_new_titles, cache, force=force)
+    for title, qid in ib_title_to_qid.items():
+        if qid not in known_q:
+            pool_by_qid.setdefault(qid, "infobox_new")
+            enwiki_by_qid.setdefault(qid, title)
+    res.stats["infobox_new_titles"] = len(ib_new_titles)
+    res.stats["infobox_unseen_qids"] = sum(1 for v in pool_by_qid.values() if v == "infobox_new")
+
+    # Pool 2: P2697 without P106=Q12299841
+    q_p2697_no_p106 = """
+    SELECT ?item ?cid WHERE {
+      ?item wdt:P31 wd:Q5 ;
+            wdt:P2697 ?cid .
+      FILTER NOT EXISTS { ?item wdt:P106 wd:Q12299841 . }
+    }
+    """
+    p2697_candidates = 0
+    for row in _run_sparql(q_p2697_no_p106, cache=cache, force=force):
+        qid = _extract_qid((row.get("item") or {}).get("value"))
+        if qid and qid not in known_q:
+            if qid not in pool_by_qid:
+                pool_by_qid[qid] = "p2697_no_p106"
+                p2697_candidates += 1
+    res.stats["p2697_no_p106_unseen"] = p2697_candidates
+
+    # Pool 3: P106=Q12299841 lacking en/mul labels
+    q_p106_non_en = """
+    SELECT ?item WHERE {
+      ?item wdt:P31 wd:Q5 ;
+            wdt:P106 wd:Q12299841 .
+      FILTER NOT EXISTS {
+        ?item rdfs:label ?label .
+        FILTER(LANG(?label) IN ("en", "mul"))
+      }
+    }
+    """
+    p106_candidates = 0
+    for row in _run_sparql(q_p106_non_en, cache=cache, force=force):
+        qid = _extract_qid((row.get("item") or {}).get("value"))
+        if qid and qid not in known_q:
+            if qid not in pool_by_qid:
+                pool_by_qid[qid] = "p106_non_en"
+                p106_candidates += 1
+    res.stats["p106_non_en_unseen"] = p106_candidates
+
+    # Pool 4: Associate category titles from exp_gap_modern §1.5A
+    assoc_title_to_qid = _resolve_enwiki_titles_to_qids(associate_titles, cache, force=force)
+    assoc_candidates = 0
+    for title, qid in assoc_title_to_qid.items():
+        if qid not in known_q:
+            if qid not in pool_by_qid:
+                pool_by_qid[qid] = "associate_cat"
+                assoc_candidates += 1
+            enwiki_by_qid.setdefault(qid, title)
+    res.stats["associate_unseen"] = assoc_candidates
+
+    if not pool_by_qid:
+        return res
+
+    entities = _fetch_delta_entities(sorted(pool_by_qid.keys()), cache=cache, force=force)
+    country_qids: set[str] = set()
+    for qid, ent in entities.items():
+        claims = ent.get("claims") or {}
+        country_qids.update(_delta_claim_qids(claims, "P1532"))
+        country_qids.update(_delta_claim_qids(claims, "P27"))
+    country_labels = _fetch_entity_labels(country_qids, cache=cache, force=force) if country_qids else {}
+
+    seen_new_ci: set[str] = set()
+    seen_new_ca: set[str] = set()
+    seen_new_nd: set[tuple[str, str]] = set()
+
+    for qid in sorted(pool_by_qid.keys()):
+        pool = pool_by_qid[qid]
+        ent = entities.get(qid)
+        if not ent:
+            res.stats[f"{pool}_missing_ent"] = res.stats.get(f"{pool}_missing_ent", 0) + 1
+            continue
+        claims = ent.get("claims") or {}
+        if "Q5" not in set(_delta_claim_qids(claims, "P31")):
+            res.stats[f"{pool}_rej_non_human"] = res.stats.get(f"{pool}_rej_non_human", 0) + 1
+            continue
+        p106 = set(_delta_claim_qids(claims, "P106"))
+        p2697 = _delta_claim_strings(claims, "P2697")
+        p2698 = _delta_claim_strings(claims, "P2698")
+        en_desc = ((ent.get("descriptions") or {}).get("en") or {}).get("value")
+
+        if pool == "p2697_no_p106":
+            if not p2697 or (p106 & _NON_PLAYER_DELTA_P106_QIDS):
+                res.stats["p2697_no_p106_rej_p106"] = res.stats.get("p2697_no_p106_rej_p106", 0) + 1
+                continue
+            if not is_clean_p2697_delta_description(en_desc):
+                res.stats["p2697_no_p106_rej_desc"] = res.stats.get("p2697_no_p106_rej_desc", 0) + 1
+                continue
+        elif pool in ("infobox_new", "associate_cat"):
+            if "Q12299841" not in p106 and not p2697 and not p2698:
+                res.stats[f"{pool}_rej_no_player_signal"] = res.stats.get(f"{pool}_rej_no_player_signal", 0) + 1
+                continue
+            if "Q12299841" not in p106 and ((p106 & _NON_PLAYER_DELTA_P106_QIDS) or not is_clean_p2697_delta_description(en_desc)):
+                res.stats[f"{pool}_rej_non_player_desc"] = res.stats.get(f"{pool}_rej_non_player_desc", 0) + 1
+                continue
+        elif pool == "p106_non_en":
+            if "Q12299841" not in p106:
+                continue
+
+        full_name = _delta_pick_latin_name(qid, ent)
+        if not full_name:
+            res.stats[f"{pool}_skip_no_latin_name"] = res.stats.get(f"{pool}_skip_no_latin_name", 0) + 1
+            continue
+
+        dob = None
+        for stmt in claims.get("P569") or []:
+            dv = ((stmt.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+            if isinstance(dv, dict) and int(dv.get("precision") or 0) >= 11:
+                parsed = _parse_iso_dob(str(dv.get("time") or ""))
+                if parsed:
+                    dob = parsed
+                    break
+
+        norm = normalize_name(full_name)
+        dob_key = (norm, dob.isoformat()) if (norm and dob) else None
+
+        # Strict dedup against existing DB external IDs & (normalized_name, DOB) -> queue in ERQ, never duplicate!
+        ci_dup = any(c in known_ci or c in seen_new_ci for c in p2697)
+        ca_dup = any(c in known_ca or c in seen_new_ca for c in p2698)
+        nd_cands = known_nd.get(dob_key, []) if dob_key else []
+        nd_dup = bool(dob_key and (nd_cands or dob_key in seen_new_nd))
+        if ci_dup or ca_dup or nd_dup:
+            reason_parts = []
+            if ci_dup:
+                reason_parts.append(f"cricinfo={p2697}")
+            if ca_dup:
+                reason_parts.append(f"ca={p2698}")
+            if nd_dup:
+                reason_parts.append(f"norm_dob={dob_key}")
+            res.erq_candidates.append(
+                {
+                    "source_id": "wikidata",
+                    "external_id": qid,
+                    "raw_name": full_name,
+                    "candidate_person_ids": nd_cands,
+                    "match_score": 0.95 if (ci_dup or ca_dup) else 0.9,
+                    "notes": f"m8_delta_dup_guard ({pool}): {', '.join(reason_parts)}",
+                }
+            )
+            res.stats[f"{pool}_erq_dedup"] = res.stats.get(f"{pool}_erq_dedup", 0) + 1
+            continue
+
+        p21 = set(_delta_claim_qids(claims, "P21"))
+        gender: Gender = "men"
+        gender_verified = False
+        if p21 & FEMALE_P21_QIDS:
+            gender = "women"
+            gender_verified = True
+        elif p21 & MALE_P21_QIDS:
+            gender = "men"
+            gender_verified = True
+
+        p1532_lbls = [country_labels[c] for c in _delta_claim_qids(claims, "P1532") if c in country_labels]
+        p27_lbls = [country_labels[c] for c in _delta_claim_qids(claims, "P27") if c in country_labels]
+        nationality = normalize_cricket_nationality(
+            p1532_values=p1532_lbls,
+            p27_values=p27_lbls,
+        )
+
+        ext_ids: dict[str, str] = {"wikidata": qid}
+        extra_ext: list[tuple[str, str]] = []
+        if p2697:
+            ext_ids["cricinfo_key"] = p2697[0]
+            seen_new_ci.update(p2697)
+            for extra_cid in p2697[1:]:
+                extra_ext.append(("cricinfo_key", extra_cid))
+        if p2698:
+            ext_ids["cricketarchive_key"] = p2698[0]
+            seen_new_ca.update(p2698)
+            for extra_ca in p2698[1:]:
+                extra_ext.append(("cricketarchive_key", extra_ca))
+        if dob_key:
+            seen_new_nd.add(dob_key)
+
+        enwiki_t = enwiki_by_qid.get(qid) or ((ent.get("sitelinks") or {}).get("enwiki") or {}).get("title")
+        if isinstance(enwiki_t, str) and enwiki_t.strip():
+            res.new_enwiki_sitelinks[qid] = enwiki_t.strip()
+
+        res.people.append(
+            PersonRecord(
+                full_name=full_name,
+                source_id="wikidata",
+                nationality=nationality,
+                gender=gender,
+                birth_date=dob,
+                birth_year=dob.year if dob else None,
+                external_ids=ext_ids,
+                source_url=f"https://www.wikidata.org/wiki/{qid}",
+                extra_external_ids=extra_ext,
+                gender_verified=gender_verified,
+            )
+        )
+        res.stats[f"{pool}_emitted"] = res.stats.get(f"{pool}_emitted", 0) + 1
+
+    return res
+
 

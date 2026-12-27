@@ -152,7 +152,7 @@ export async function renderPlayerOgPng(
         ? `${summary.distinctT20Leagues}-LEAGUE T20 GLOBETROTTER`
         : summary.isAssociateBreakthrough
           ? 'ASSOCIATE BREAKTHROUGH'
-          : `${player.gender.toUpperCase()} · ${formatRoleLabel(player.role).toUpperCase()}`;
+          : `${player.gender.toUpperCase()} · ${player.role === 'unknown' ? 'CRICKETER' : formatRoleLabel(player.role).toUpperCase()}`;
 
   const titleSize = player.fullName.length > 22 ? 54 : 68;
 
@@ -311,7 +311,7 @@ export async function renderPlayerOgPng(
                     color: '#C89B3C',
                     letterSpacing: '0.06em',
                   },
-                  children: `${player.nationality.toUpperCase()} · ${formatRoleLabel(player.role).toUpperCase()}${player.nationalTeamCodes.length ? ' · ' + player.nationalTeamCodes.join(' / ') : ''}`,
+                  children: `${player.nationality.toUpperCase()}${player.role === 'unknown' ? '' : ' · ' + formatRoleLabel(player.role).toUpperCase()}${player.nationalTeamCodes.length ? ' · ' + player.nationalTeamCodes.join(' / ') : ''}`,
                 },
               },
               {

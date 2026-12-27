@@ -20,6 +20,7 @@ npm run test:scrapers
 
 echo "==> Packaging standalone Astro SSR bundle (${RELEASE_ID})"
 STAGE_DIR="$(mktemp -d)"
+chmod 755 "$STAGE_DIR"
 trap 'rm -rf "$STAGE_DIR" "$TARBALL"' EXIT
 cp -a dist package.json package-lock.json "$STAGE_DIR/"
 mkdir -p "$STAGE_DIR/src/assets/fonts"
@@ -43,6 +44,8 @@ rm -f "/tmp/cricket-${RELEASE_ID}.tar.gz"
 cd "$REL_DIR"
 npm ci --omit=dev
 chown -R longroad:longroad "$REL_DIR"
+chmod 755 "$REL_DIR"
+chmod -R a+rX "$REL_DIR/dist/client"
 
 # Atomic release swap
 ln -sfn "$REL_DIR" /srv/long-road-cricket/current.new
@@ -52,10 +55,17 @@ mv -Tf /srv/long-road-cricket/current.new /srv/long-road-cricket/current
 find /var/cache/nginx/longroad_cricket -type f -delete 2>/dev/null || true
 
 systemctl restart long-road-cricket.service
-sleep 2
+for i in $(seq 1 15); do
+  if curl -sf http://127.0.0.1:3630/healthz >/dev/null; then break; fi
+  sleep 1
+done
 systemctl is-active long-road-cricket.service
 curl -sf http://127.0.0.1:3630/healthz
 echo ""
+CSS_SAMPLE="$(find "$REL_DIR/dist/client/_astro" -name '*.css' -print -quit)"
+if [ -n "$CSS_SAMPLE" ]; then
+  sudo -u www-data test -r "$CSS_SAMPLE"
+fi
 
 # Keep last 5 releases for instant rollback; prune older directories
 cd /srv/long-road-cricket/releases

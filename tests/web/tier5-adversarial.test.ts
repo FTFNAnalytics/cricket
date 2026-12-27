@@ -230,7 +230,7 @@ describe('Tier 5 White-Box Adversarial Regression Suite (T5-WEB-01..T5-WEB-14)',
     const countCall = pool.calls[0];
     assert.ok(countCall, 'Expected count query');
     assert.ok(
-      countCall.text.includes('FROM person_aliases pa WHERE pa.person_id = mv_player_career_summary.person_id'),
+      countCall.text.includes('FROM person_aliases pa WHERE pa.alias_name ILIKE'),
       'listPlayersFiltered({ q }) must search person_aliases',
     );
     assert.ok(countCall.text.includes("ESCAPE '\\'"), 'person_aliases ILIKE must specify ESCAPE');
