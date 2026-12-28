@@ -252,16 +252,19 @@ def main(argv: list[str] | None = None) -> int:
             existing_db_context=db_ctx,
             force=args.force,
         )
+        existing_sitelinks = wikidata_bulk.load_enwiki_sitelinks(cache.root)
+        merged_sitelinks = dict(existing_sitelinks)
+        merged_sitelinks.update(sweep.enwiki_sitelinks)
         sitelinks_path = wikidata_bulk.write_enwiki_sitelinks(
             cache.root,
-            sweep.enwiki_sitelinks,
+            merged_sitelinks,
             sweep.p2697_sitelink_count,
             sweep.p2698_only_sitelink_count,
             p106_only_count=sweep.p106_only_sitelink_count,
         )
         print(
             f"[wikidata_registry] fetched={len(sweep.people)} collisions={len(sweep.collisions)} "
-            f"enwiki_sitelinks={len(sweep.enwiki_sitelinks)} (p106_only={sweep.p106_only_sitelink_count}) ({sitelinks_path})",
+            f"enwiki_sitelinks={len(merged_sitelinks)} (bulk={len(sweep.enwiki_sitelinks)}, p106_only={sweep.p106_only_sitelink_count}) ({sitelinks_path})",
             flush=True,
         )
         reg_summary = loader.upsert_people(sweep.people)

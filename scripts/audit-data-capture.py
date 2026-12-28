@@ -1968,10 +1968,12 @@ def main(argv: list[str] | None = None) -> int:
                    OR ps.season_start_year > 1928
                    OR ps.season_start_year < 1700
                    OR ps.season_start_year = 1800
-                   OR ps.source_url IS NULL OR ps.source_url = ''
-                   OR cs.source_url IS NULL OR cs.source_url = ''
-                   OR ps.source_url ~* %s
-                   OR cs.source_url ~* %s
+                   OR ps.source_url IS NULL OR BTRIM(ps.source_url) = ''
+                   OR cs.source_url IS NULL OR BTRIM(cs.source_url) = ''
+                   OR regexp_replace(ps.source_url, '^https?://', '') ~ '//'
+                   OR regexp_replace(cs.source_url, '^https?://', '') ~ '//'
+                   OR replace(replace(ps.source_url, '%%5f', '_'), '%%5F', '_') ~* %s
+                   OR replace(replace(cs.source_url, '%%5f', '_'), '%%5F', '_') ~* %s
               ) AS pd_bad
             FROM player_seasons ps
             JOIN competition_seasons cs ON cs.id = ps.competition_season_id
@@ -1981,7 +1983,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         pd_total, pd_bad = cur.fetchone()
         cur.execute(
-            "SELECT COUNT(*) FROM competition_seasons WHERE source_url ~* %s",
+            "SELECT COUNT(*) FROM competition_seasons WHERE replace(replace(source_url, '%%5f', '_'), '%%5F', '_') ~* %s",
             (banned_ia_url_re,),
         )
         banned_cs_bad = cur.fetchone()[0]

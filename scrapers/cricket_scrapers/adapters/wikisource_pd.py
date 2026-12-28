@@ -160,12 +160,13 @@ _NON_PLAYER_CONTEXT_RE = re.compile(
     r"\b(?:species\s+of|genus\s+of|mole\s+cricket|field\s+cricket|house\s+cricket|entomolog|cricket\s+on\s+the\s+hearth)\b",
     re.I,
 )
-_CLAUSE_SPLIT_RE = re.compile(r"(?:[;!?]|\.(?=\s+[A-Z])|,\s*(?:but|yet|however|although|though)\b)", re.I)
+_CLAUSE_SPLIT_RE = re.compile(r"(?:[;!?]|\.(?=\s+[A-Z])|,\s*(?i:but|yet|however|although|though)\b)")
 
 # Applied PER MATCH (never globally!) to reject relatives, counterfactuals, negations, and third-party relative clauses.
 _CLAUSE_BEFORE_BAD_RE = re.compile(
     r"(?:"
     r"\b(?:father|mother|brother|sister|uncle|aunt|nephew|niece|cousin|grandfather|grandmother|grandson|granddaughter|son|daughter|wife|husband|friend|patron|biographer|teacher|master|tutor|pupil|colleague|rival|partner)\s+of\b"
+    r"|\b(?:his|her)\s+(?:father|mother|brother|sister|uncle|aunt|nephew|niece|cousin|grandfather|grandmother|grandson|granddaughter|son|daughter|wife|husband|friend)\s+(?:was|is|were|became)\b"
     r"|\bhad\s+fate\s+made\b"
     r"|\b(?:might|could|would|should|may)\s+(?:\w+\s+){0,3}have\s+(?:been|become|made|played)\b"
     r"|\b(?:never|not)\s+(?:(?:really|actually|truly|strictly|ever|himself|even)\s+)?(?:a|an|any|played|been|become)\b"
@@ -387,6 +388,12 @@ def is_verified_cricketer_bio(wikitext: str, page_title: str = "") -> bool:
         raw_before = window[max(0, m.start() - 95) : m.start()]
         clause_before = _CLAUSE_SPLIT_RE.split(raw_before)[-1]
         if _CLAUSE_BEFORE_BAD_RE.search(clause_before):
+            continue
+        if re.match(r"^(?:played|represented|captained|kept\s+wicket|batted|bowled|appeared)\b", matched_low) and re.search(
+            r"\b(?:never|not)\s+(?:(?:really|actually|truly|strictly|ever|himself|even)\s+)?$",
+            clause_before,
+            re.I,
+        ):
             continue
         tail_before = re.split(r"[,;:.!?]", clause_before)[-1]
         if _PHRASE_ROLE_BAD_RE.search(tail_before):

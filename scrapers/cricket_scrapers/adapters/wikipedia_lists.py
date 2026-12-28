@@ -926,6 +926,18 @@ def classify_list_page_team(list_title: str) -> ListTeamSpec | None:
             gender=gender,
         )
 
+    # Special case: Defunct IPL franchise Pune Warriors India (avoid "India" -> ranji-trophy fallback)
+    if re.fullmatch(r"pune\s+warriors(?:\s+india)?", core_clean, flags=re.IGNORECASE):
+        return ListTeamSpec(
+            team_slug="pune-warriors",
+            team_name="Pune Warriors",
+            team_type="franchise",
+            country="India",
+            competition_slug="indian-premier-league",
+            format="franchise_t20",
+            gender="men",
+        )
+
     # Special case: Historical English cricketer era lists (e.g. 1701–1786, 1787–1825) -> existing english-xi-historical team
     if re.fullmatch(r"english", core_clean, flags=re.IGNORECASE):
         comp_slug = WOMENS_DOMESTIC_COMP_META[0] if gender == "women" else "english-university-and-mcc-cricket"

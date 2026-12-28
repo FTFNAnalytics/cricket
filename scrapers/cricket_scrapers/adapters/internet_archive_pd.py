@@ -59,6 +59,9 @@ PUBLIC_DOMAIN_VOLUMES: tuple[tuple[str, int, str, str], ...] = (
     ("cihm_09168", 1887, "Canada", "Cricket Across the Sea: Gentlemen of Canada (1887)"),
     ("cihm_05337", 1895, "Canada", "Sixty Years of Canadian Cricket (CIHM 05337, 1895)"),
     ("tourofwestindian00unse", 1886, "West Indies", "Tour of the West Indian Cricketers (1886)"),
+    # Note: default_year values below are preserved to avoid drifting 594 existing pre-M9 DB rows/external_ids.
+    # Verified title-page copyright years: spalding00=1904, 01=1906, 02=1908, 03=1910, 04=1911, 05=1912, 06=1913,
+    # 07=1914, 08=1907, americancricketa00=1904, americancricketa01=1891 (all pre-1929 US PD).
     ("spaldingsofficia00flan", 1890, "United States", "Spalding's Official Cricket Guide (Vol. 0)"),
     ("spaldingsofficia01flann", 1891, "United States", "Spalding's Official Cricket Guide (Vol. 1)"),
     ("spaldingsofficia02flan", 1892, "United States", "Spalding's Official Cricket Guide (Vol. 2)"),
@@ -667,12 +670,12 @@ _PATTERN_F_INDEX_RE = re.compile(
 # Applied strictly to Pattern F (NOT Patterns A-E, preserving real players like N. B. Coleman, C. T. Hole, D. C. Legard)
 _PATTERN_F_UK_POSTCODES: frozenset[str] = frozenset({"NW", "SW", "NE", "SE", "EC", "WC"})
 _PATTERN_F_GLOBAL_POSTAL_CODES: frozenset[str] = frozenset(
-    {"NW", "SW", "NE", "SE", "EC", "WC", "NJ", "NY", "RI", "NB", "NS", "ON", "QC", "BC", "PQ", "UC", "LC", "SK"}
+    {"NW", "SW", "NE", "EC", "WC", "NJ", "NY", "RI", "NB", "NS", "ON", "QC", "BC", "PQ", "UC", "SK"}
 )
 _PATTERN_F_CLUB_ABBR_CODES: frozenset[str] = frozenset({"CC", "FC"})
 _PATTERN_F_NA_STATE_CODES: frozenset[str] = frozenset(
     {
-        "NJ", "NY", "RI", "NB", "NS", "PE", "ON", "QC", "BC", "PA", "MD", "VA",
+        "NJ", "NY", "RI", "NB", "NS", "PE", "ON", "QC", "BC", "LC", "PA", "MD", "VA",
         "KY", "CT", "NH", "VT", "WV", "SC", "NC", "GA", "FL", "IL", "IN", "OH",
         "MI", "WI", "MN", "MO", "IA", "KS", "DC", "US", "UK", "NZ",
     }
@@ -1371,6 +1374,7 @@ def collapse_dropped_middle_initials(
     for group in by_key.values():
         if len(group) < 2:
             continue
+        group.sort(key=lambda g: g[0])
         for s_norm, s_mi, s_item in group:
             if s_norm in drop_norms or s_item.occurrences > 4:
                 continue
@@ -1389,6 +1393,7 @@ def collapse_dropped_middle_initials(
                 for c in cands
                 if c[2].source_identifier == s_item.source_identifier
                 and c[2].season_year == s_item.season_year
+                and (not (s_item.club_verified and c[2].club_verified) or c[2].team_slug == s_item.team_slug)
             ]
             chosen: tuple[str, tuple[str, ...], OcrExtractedPlayer] | None = None
             if len(same_vol) == 1:
@@ -1883,15 +1888,15 @@ def _initial_surname_key(norm_name: str) -> tuple[str, str] | None:
 
 
 def _ocr_skeleton(surname: str) -> str:
-    """Collapse classic 19th-century serif OCR homoglyphs (rn->m, li->h, vv->w, ee->e, g->c, l->i, im->un; NO f->p)."""
+    """Collapse classic 19th-century serif OCR homoglyphs (rn->m, li->h, vv->w, ee->e, g->c, im->un, l->i; NO f->p)."""
     return (
         surname.replace("rn", "m")
         .replace("li", "h")
         .replace("vv", "w")
         .replace("ee", "e")
         .replace("g", "c")
-        .replace("l", "i")
         .replace("im", "un")
+        .replace("l", "i")
     )
 
 

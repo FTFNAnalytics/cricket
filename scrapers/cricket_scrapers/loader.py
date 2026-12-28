@@ -1207,6 +1207,44 @@ class PostgresLoader:
             )
             stats["nationalities_tagged"] = cur.rowcount
 
+            # 2c. Backfill Unknown nationality (leaving national_team_codes strictly test/odi/t20i)
+            # from unambiguous single national-team ICC List A / FC tournaments.
+            cur.execute(
+                """
+                WITH icc_nat AS (
+                  SELECT
+                    ps.person_id,
+                    (ARRAY_AGG(
+                      CASE t.name
+                        WHEN 'United States of America' THEN 'United States'
+                        WHEN 'Swaziland' THEN 'Eswatini'
+                        WHEN 'St Helena' THEN 'Saint Helena'
+                        WHEN 'Turks and Caicos Island' THEN 'Turks and Caicos Islands'
+                        ELSE t.name
+                      END
+                    ))[1] AS nation
+                  FROM player_seasons ps
+                  JOIN teams t ON t.id = ps.team_id
+                  JOIN competitions c ON c.id = ps.competition_id
+                  WHERE c.slug IN ('icc-world-cricket-league', 'icc-cwc-challenge-league', 'icc-intercontinental-cup')
+                    AND t.team_type = 'national_team'
+                    AND t.name NOT ILIKE '%XI%'
+                    AND t.name NOT ILIKE '%U19%'
+                    AND t.name <> 'Barbados'
+                  GROUP BY ps.person_id
+                  HAVING COUNT(DISTINCT t.name) = 1
+                )
+                UPDATE persons p
+                SET nationality = i.nation,
+                    updated_at = NOW()
+                FROM icc_nat i
+                WHERE p.id = i.person_id
+                  AND (p.nationality IS NULL OR p.nationality = 'Unknown')
+                  AND p.nationality IS DISTINCT FROM i.nation
+                """
+            )
+            stats["icc_list_a_nat_filled"] = cur.rowcount
+
             # 2b. Resolve UK umbrella nationalities that have a single unambiguous UK domestic country in player_seasons
             cur.execute(
                 """
