@@ -15,6 +15,8 @@ export const GET: APIRoute = async ({ site }) => {
   const sitemaps: string[] = [
     ...Array.from({ length: playerShards }, (_, i) => `${baseUrl}/sitemap-players-${i + 1}.xml`),
     `${baseUrl}/sitemap-leagues.xml`,
+    `${baseUrl}/sitemap-venues.xml`,
+    `${baseUrl}/sitemap-rivalries.xml`,
     ...Array.from({ length: clubShards }, (_, i) => `${baseUrl}/sitemap-clubs-${i + 1}.xml`),
     ...Array.from({ length: cityShards }, (_, i) => `${baseUrl}/sitemap-cities-${i + 1}.xml`),
   ];

@@ -1,0 +1,199 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getVenueBySlug } from '../../lib/m12-queries';
+import { formatFormatLabel, formatNumber } from '../../lib/format';
+import { getSiteUrl } from '../../lib/seo';
+
+const { slug } = Astro.params;
+const detail = slug ? await getVenueBySlug(slug) : null;
+
+if (!detail) {
+  return new Response('Venue not found', { status: 404 });
+}
+
+const { venue, topRunScorers, topWicketTakers, recentMatches } = detail;
+const siteUrl = getSiteUrl(Astro.site);
+const locLabel = [venue.city, venue.country].filter(Boolean).join(', ');
+const buildPairSlug = (a: string, b: string, gender: string) =>
+  a <= b
+    ? `${a}-vs-${b}${gender === 'women' ? '-women' : ''}`
+    : `${b}-vs-${a}${gender === 'women' ? '-women' : ''}`;
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'StadiumOrArena',
+  name: venue.name,
+  url: `${siteUrl}/venues/${venue.slug}`,
+  ...(locLabel ? { address: { '@type': 'PostalAddress', addressLocality: venue.city ?? undefined, addressCountry: venue.country ?? undefined } } : {}),
+};
+---
+<BaseLayout
+  title={`${venue.name} — Cricket Ground Stats, Records & Matches`}
+  description={`Verified Cricsheet ball-by-ball statistics at ${venue.name}${locLabel ? ` (${locLabel})` : ''}: ${formatNumber(venue.matchesCount)} matches, top run-scorers, wicket-takers, and recent scorecards.`}
+  canonicalPath={`/venues/${venue.slug}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/venues">Grounds &amp; Venues</a> / <span>{venue.name}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Cricket Ground Profile{locLabel ? ` · ${locLabel}` : ''}</div>
+    <h1>{venue.name}</h1>
+    <p>
+      {formatNumber(venue.matchesCount)} verified matches logged from Cricsheet ball-by-ball archives
+      {venue.firstMatchDate && venue.lastMatchDate ? ` (${venue.firstMatchDate} to ${venue.lastMatchDate})` : ''}.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatNumber(venue.matchesCount)} Matches</Badge>
+      {venue.testMatches > 0 && <Badge variant="crimson">{venue.testMatches} Tests</Badge>}
+      {venue.odiMatches > 0 && <Badge variant="green">{venue.odiMatches} ODIs</Badge>}
+      {venue.t20iMatches > 0 && <Badge variant="slate">{venue.t20iMatches} T20Is</Badge>}
+      {venue.franchiseMatches > 0 && <Badge variant="gold">{venue.franchiseMatches} Franchise T20</Badge>}
+      {venue.womensMatches > 0 && <Badge variant="green">{venue.womensMatches} Women’s</Badge>}
+    </div>
+  </section>
+
+  <section class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Avg T20 1st Innings</div>
+      <div class="kpi-value">{venue.avgT20FirstInningsRuns !== null ? venue.avgT20FirstInningsRuns.toFixed(1) : '—'}</div>
+      <div class="kpi-sub">T20I / Franchise / Domestic T20</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Avg One-Day 1st Innings</div>
+      <div class="kpi-value">{venue.avgOdFirstInningsRuns !== null ? venue.avgOdFirstInningsRuns.toFixed(1) : '—'}</div>
+      <div class="kpi-sub">ODI &amp; List A</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Domestic &amp; FC</div>
+      <div class="kpi-value">{formatNumber(venue.domesticMatches)}</div>
+      <div class="kpi-sub">Tracked matches</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Formats Hosted</div>
+      <div class="kpi-value">{venue.formats.length}</div>
+      <div class="kpi-sub">{venue.formats.map((f) => formatFormatLabel(f)).join(' · ') || '—'}</div>
+    </div>
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2 style="margin-top: 0;">Top Run-Scorers (Cricsheet Era)</h2>
+      {topRunScorers.length === 0 ? (
+        <p class="muted">No ball-by-ball batting records linked to this ground yet.</p>
+      ) : (
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th class="num">M</th>
+                <th class="num">Runs</th>
+                <th class="num">HS</th>
+                <th class="num">100/50</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topRunScorers.map((p) => (
+                <tr>
+                  <td data-label="Player">
+                    <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
+                    <div class="muted" style="font-size: 0.75rem;">{p.nationality}</div>
+                  </td>
+                  <td class="num" data-label="M">{p.matches}</td>
+                  <td class="num" data-label="Runs"><strong>{formatNumber(p.runs)}</strong></td>
+                  <td class="num" data-label="HS">{p.highestScore ?? '—'}</td>
+                  <td class="num" data-label="100/50">{p.hundreds}/{p.fifties}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top: 0;">Top Wicket-Takers (Cricsheet Era)</h2>
+      {topWicketTakers.length === 0 ? (
+        <p class="muted">No ball-by-ball bowling records linked to this ground yet.</p>
+      ) : (
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th class="num">M</th>
+                <th class="num">Wkts</th>
+                <th class="num">5w</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topWicketTakers.map((p) => (
+                <tr>
+                  <td data-label="Player">
+                    <a href={`/players/${p.slug}`}><strong>{p.fullName}</strong></a>
+                    <div class="muted" style="font-size: 0.75rem;">{p.nationality}</div>
+                  </td>
+                  <td class="num" data-label="M">{p.matches}</td>
+                  <td class="num" data-label="Wkts"><strong>{formatNumber(p.wickets)}</strong></td>
+                  <td class="num" data-label="5w">{p.fiveWickets}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  </div>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Recent Matches at {venue.name}</h2>
+    {recentMatches.length === 0 ? (
+      <p class="muted">No recent matches logged.</p>
+    ) : (
+      <div class="table-wrap">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Match</th>
+              <th>Scores</th>
+              <th>Result</th>
+              <th>Competition</th>
+              <th>Player of Match</th>
+            </tr>
+          </thead>
+          <tbody>
+            {recentMatches.map((m) => {
+              const pairSlug = buildPairSlug(m.teamASlug, m.teamBSlug, m.gender);
+              return (
+                <tr>
+                  <td data-label="Date">{m.matchDate}</td>
+                  <td data-label="Match">
+                    <a href={`/rivalries/${pairSlug}`}><strong>{m.teamAName} vs {m.teamBName}</strong></a>
+                    <div class="muted" style="font-size: 0.75rem;">{formatFormatLabel(m.format)} · {m.gender === 'women' ? 'Women’s' : 'Men’s'}</div>
+                  </td>
+                  <td data-label="Scores" style="font-size: 0.8125rem;">
+                    {m.inningsScores.slice(0, 4).map((inn) => (
+                      <div>{inn.team_name}: {inn.runs}/{inn.wickets} ({inn.overs})</div>
+                    ))}
+                  </td>
+                  <td data-label="Result">
+                    {m.winnerName ? `${m.winnerName}${m.marginText ? ` (${m.marginText})` : ''}` : m.resultType.replace('_', ' ')}
+                  </td>
+                  <td data-label="Competition">
+                    <a href={`/competitions/${m.competitionSlug}/${encodeURIComponent(m.seasonLabel)}`}>{m.competitionName}</a>
+                  </td>
+                  <td data-label="Player of Match">
+                    {m.playerOfMatchSlug ? <a href={`/players/${m.playerOfMatchSlug}`}>{m.playerOfMatchName}</a> : '—'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</BaseLayout>

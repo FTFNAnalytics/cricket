@@ -1,0 +1,139 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getRivalryBySlug } from '../../lib/m12-queries';
+import { formatFormatLabel, formatNumber } from '../../lib/format';
+import { getSiteUrl } from '../../lib/seo';
+
+const { slug } = Astro.params;
+const detail = slug ? await getRivalryBySlug(slug) : null;
+
+if (!detail) {
+  return new Response('Rivalry not found', { status: 404 });
+}
+
+const { rivalry, formatSplits, recentMatches } = detail;
+const totalDecided = rivalry.teamAWins + rivalry.teamBWins;
+const pctA = totalDecided > 0 ? Math.round((rivalry.teamAWins / totalDecided) * 100) : 50;
+const pctB = 100 - pctA;
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Dataset',
+  name: `${rivalry.teamAName} vs ${rivalry.teamBName} (${rivalry.gender === 'women' ? "Women's" : "Men's"}) Cricket Head-to-Head Record`,
+  url: `${siteUrl}/rivalries/${rivalry.rivalrySlug}`,
+  description: `Verified Cricsheet ball-by-ball head-to-head results across ${rivalry.matchesCount} matches.`,
+};
+---
+<BaseLayout
+  title={`${rivalry.teamAName} vs ${rivalry.teamBName} Head-to-Head (${rivalry.gender === 'women' ? 'Women’s' : 'Men’s'})`}
+  description={`${rivalry.teamAName} (${rivalry.teamAWins}) vs ${rivalry.teamBName} (${rivalry.teamBWins}) across ${formatNumber(rivalry.matchesCount)} verified Cricsheet matches with format splits and recent results.`}
+  canonicalPath={`/rivalries/${rivalry.rivalrySlug}`}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <a href="/rivalries">Team Rivalries</a> / <span>{rivalry.teamAName} vs {rivalry.teamBName}</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">{rivalry.gender === 'women' ? 'Women’s' : 'Men’s'} Head-to-Head · Cricsheet Match Archive</div>
+    <h1>{rivalry.teamAName} vs {rivalry.teamBName}</h1>
+    <p>
+      {formatNumber(rivalry.matchesCount)} verified matches logged
+      {rivalry.firstMatchDate && rivalry.lastMatchDate ? ` from ${rivalry.firstMatchDate} to ${rivalry.lastMatchDate}` : ''}.
+      {rivalry.teamAName} lead <strong>{rivalry.teamAWins}–{rivalry.teamBWins}</strong> ({rivalry.draws} draws, {rivalry.ties} ties, {rivalry.noResults} NR).
+    </p>
+    <div class="badge-row">
+      <a class="badge badge-green" href={`/teams/${rivalry.teamASlug}`}>{rivalry.teamAName} →</a>
+      <a class="badge badge-crimson" href={`/teams/${rivalry.teamBSlug}`}>{rivalry.teamBName} →</a>
+      <Badge variant="gold">{formatNumber(rivalry.matchesCount)} Matches</Badge>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Win Split ({totalDecided} Decided Matches)</h2>
+    <div style="display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 0.4rem;">
+      <span>{rivalry.teamAName}: {rivalry.teamAWins} ({pctA}%)</span>
+      <span>{rivalry.teamBName}: {rivalry.teamBWins} ({pctB}%)</span>
+    </div>
+    <svg viewBox="0 0 100 6" width="100%" height="18" preserveAspectRatio="none" role="img" aria-label={`${rivalry.teamAName} ${pctA}% vs ${rivalry.teamBName} ${pctB}%`} style="border-radius: 6px; overflow: hidden; display: block;">
+      <rect x="0" y="0" width={pctA} height="6" fill="#0F3D2E" />
+      <rect x={pctA} y="0" width={pctB} height="6" fill="#991B1B" />
+    </svg>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Record by Format</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Format</th>
+            <th class="num">Matches</th>
+            <th class="num">{rivalry.teamAName} Wins</th>
+            <th class="num">{rivalry.teamBName} Wins</th>
+            <th class="num">Draws</th>
+            <th class="num">Ties</th>
+            <th class="num">NR</th>
+          </tr>
+        </thead>
+        <tbody>
+          {formatSplits.map((s) => (
+            <tr>
+              <td data-label="Format"><strong>{formatFormatLabel(s.format)}</strong></td>
+              <td class="num" data-label="Matches">{formatNumber(s.matchesCount)}</td>
+              <td class="num" data-label={`${rivalry.teamAName} Wins`}><strong>{s.teamAWins}</strong></td>
+              <td class="num" data-label={`${rivalry.teamBName} Wins`}><strong>{s.teamBWins}</strong></td>
+              <td class="num" data-label="Draws">{s.draws}</td>
+              <td class="num" data-label="Ties">{s.ties}</td>
+              <td class="num" data-label="NR">{s.noResults}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Recent Meetings</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Format</th>
+            <th>Innings Scores</th>
+            <th>Result</th>
+            <th>Venue</th>
+            <th>Player of Match</th>
+          </tr>
+        </thead>
+        <tbody>
+          {recentMatches.map((m) => (
+            <tr>
+              <td data-label="Date">{m.matchDate}</td>
+              <td data-label="Format">
+                <a href={`/competitions/${m.competitionSlug}/${encodeURIComponent(m.seasonLabel)}`}>{formatFormatLabel(m.format)}</a>
+              </td>
+              <td data-label="Innings Scores" style="font-size: 0.8125rem;">
+                {m.inningsScores.slice(0, 4).map((inn) => (
+                  <div>{inn.team_name}: {inn.runs}/{inn.wickets} ({inn.overs})</div>
+                ))}
+              </td>
+              <td data-label="Result">
+                {m.winnerName ? `${m.winnerName}${m.marginText ? ` (${m.marginText})` : ''}` : m.resultType.replace('_', ' ')}
+              </td>
+              <td data-label="Venue">
+                {m.venueSlug ? <a href={`/venues/${m.venueSlug}`}>{m.venueName}</a> : '—'}
+              </td>
+              <td data-label="Player of Match">
+                {m.playerOfMatchSlug ? <a href={`/players/${m.playerOfMatchSlug}`}>{m.playerOfMatchName}</a> : '—'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

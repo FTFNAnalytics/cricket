@@ -1,0 +1,188 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import { getGlobalRecords } from '../../lib/m12-queries';
+import { formatFormatLabel, formatNumber } from '../../lib/format';
+import { getSiteUrl } from '../../lib/seo';
+
+const records = await getGlobalRecords();
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Dataset',
+  name: 'Cricket Records & Single-Season Peaks — The Long Road: Cricket',
+  url: `${siteUrl}/records`,
+  description: 'All-time international Career Archive records strictly separated from Cricsheet ball-by-ball era totals and single-season peaks.',
+};
+
+const recBlocks = [
+  { title: 'Most Runs (Cricsheet Ball-by-Ball Era)', unit: 'Runs', rows: records.cricsheetCareerRuns, src: 'Cricsheet CC-BY' },
+  { title: 'Most Wickets (Cricsheet Ball-by-Ball Era)', unit: 'Wkts', rows: records.cricsheetCareerWickets, src: 'Cricsheet CC-BY' },
+  { title: 'Most Matches Logged (Cricsheet Era)', unit: 'Matches', rows: records.cricsheetMostMatches, src: 'Cricsheet CC-BY' },
+  { title: 'Most Centuries (Cricsheet Era)', unit: '100s', rows: records.cricsheetMostHundreds, src: 'Cricsheet CC-BY' },
+  { title: 'Most 5-Wicket Hauls (Cricsheet Era)', unit: '5w', rows: records.cricsheetMostFiveWickets, src: 'Cricsheet CC-BY' },
+];
+
+const archBlocks = [
+  { title: 'All-Time Test Runs (Career Archive)', unit: 'Runs', rows: records.archiveTestRuns },
+  { title: 'All-Time Test Wickets (Career Archive)', unit: 'Wkts', rows: records.archiveTestWickets },
+  { title: 'All-Time ODI Runs (Career Archive)', unit: 'Runs', rows: records.archiveOdiRuns },
+  { title: 'All-Time ODI Wickets (Career Archive)', unit: 'Wkts', rows: records.archiveOdiWickets },
+];
+---
+<BaseLayout
+  title="Cricket Records & Single-Season Peaks — All-Time & Cricsheet Era"
+  description="Explore verified cricket records separated transparently between Cricsheet ball-by-ball aggregates and Wikipedia Career Archive all-time Test and ODI totals, plus single-season run and wicket peaks."
+  canonicalPath="/records"
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <span>Records &amp; Milestones</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Provenance-Separated Records · Zero Double-Counting</div>
+    <h1>Records &amp; Single-Season Peaks</h1>
+    <p>
+      Every table below explicitly labels its source — keeping <strong>Cricsheet ball-by-ball era totals</strong> strictly separate from <strong>all-time Career Archive records</strong> (Wikipedia infobox snapshots covering pre-2001 legends as well as modern stars).
+    </p>
+    <div class="badge-row">
+      <a class="badge badge-green" href="/leaderboards">Full Filterable Leaderboards →</a>
+      <a class="badge badge-gold" href="/venues">Grounds &amp; Venues →</a>
+      <a class="badge badge-slate" href="/rivalries">Team Rivalries →</a>
+    </div>
+  </section>
+
+  <h2 style="margin-bottom: 0.75rem;">All-Time Test &amp; ODI Records (Career Archive)</h2>
+  <div class="grid-2">
+    {archBlocks.map((b) => (
+      <section class="card">
+        <div class="section-header" style="margin-top: 0;">
+          <h3 style="margin: 0;">{b.title}</h3>
+          <Badge variant="gold">Career Archive</Badge>
+        </div>
+        {b.rows.length === 0 ? (
+          <p class="muted">Available in live PostgreSQL mode.</p>
+        ) : (
+          <div class="table-wrap">
+            <table class="data-table responsive-table">
+              <thead>
+                <tr><th>#</th><th>Player</th><th class="num">{b.unit}</th><th>Context</th></tr>
+              </thead>
+              <tbody>
+                {b.rows.map((r, i) => (
+                  <tr>
+                    <td data-label="#">{i + 1}</td>
+                    <td data-label="Player">
+                      <a href={`/players/${r.slug}`}><strong>{r.fullName}</strong></a>
+                      <div class="muted" style="font-size: 0.75rem;">{r.nationality}</div>
+                    </td>
+                    <td class="num" data-label={b.unit}><strong>{formatNumber(r.value)}</strong></td>
+                    <td data-label="Context" style="font-size: 0.8125rem;">{r.secondary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    ))}
+  </div>
+
+  <h2 style="margin: 1.5rem 0 0.75rem;">Cricsheet Ball-by-Ball Era Leaders (All Tracked Formats Combined)</h2>
+  <div class="grid-2">
+    {recBlocks.map((b) => (
+      <section class="card">
+        <div class="section-header" style="margin-top: 0;">
+          <h3 style="margin: 0;">{b.title}</h3>
+          <Badge variant="green">{b.src}</Badge>
+        </div>
+        {b.rows.length === 0 ? (
+          <p class="muted">Available in live PostgreSQL mode.</p>
+        ) : (
+          <div class="table-wrap">
+            <table class="data-table responsive-table">
+              <thead>
+                <tr><th>#</th><th>Player</th><th class="num">{b.unit}</th><th>Context</th></tr>
+              </thead>
+              <tbody>
+                {b.rows.map((r, i) => (
+                  <tr>
+                    <td data-label="#">{i + 1}</td>
+                    <td data-label="Player">
+                      <a href={`/players/${r.slug}`}><strong>{r.fullName}</strong></a>
+                      <div class="muted" style="font-size: 0.75rem;">{r.nationality}</div>
+                    </td>
+                    <td class="num" data-label={b.unit}><strong>{formatNumber(r.value)}</strong></td>
+                    <td data-label="Context" style="font-size: 0.8125rem;">{r.secondary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    ))}
+  </div>
+
+  <h2 style="margin: 1.5rem 0 0.75rem;">Top Single-Season Peaks (Cricsheet Ball-by-Ball)</h2>
+  <div class="grid-2">
+    <section class="card">
+      <h3 style="margin-top: 0;">Most Runs in a Competition-Season</h3>
+      {records.singleSeasonRuns.length === 0 ? (
+        <p class="muted">Available in live PostgreSQL mode.</p>
+      ) : (
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead><tr><th>Player</th><th>Competition</th><th class="num">Runs</th><th class="num">M / 100s</th></tr></thead>
+            <tbody>
+              {records.singleSeasonRuns.map((s) => (
+                <tr>
+                  <td data-label="Player">
+                    <a href={`/players/${s.slug}`}><strong>{s.fullName}</strong></a>
+                    <div class="muted" style="font-size: 0.75rem;">{s.teamName}</div>
+                  </td>
+                  <td data-label="Competition">
+                    <a href={`/competitions/${s.competitionSlug}/${encodeURIComponent(s.seasonLabel)}`}>{s.competitionName} ({s.seasonLabel})</a>
+                    <div class="muted" style="font-size: 0.75rem;">{formatFormatLabel(s.format)}</div>
+                  </td>
+                  <td class="num" data-label="Runs"><strong>{formatNumber(s.runs)}</strong></td>
+                  <td class="num" data-label="M / 100s">{s.matches} / {s.hundreds}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+
+    <section class="card">
+      <h3 style="margin-top: 0;">Most Wickets in a Competition-Season</h3>
+      {records.singleSeasonWickets.length === 0 ? (
+        <p class="muted">Available in live PostgreSQL mode.</p>
+      ) : (
+        <div class="table-wrap">
+          <table class="data-table responsive-table">
+            <thead><tr><th>Player</th><th>Competition</th><th class="num">Wkts</th><th class="num">M / 5w</th></tr></thead>
+            <tbody>
+              {records.singleSeasonWickets.map((s) => (
+                <tr>
+                  <td data-label="Player">
+                    <a href={`/players/${s.slug}`}><strong>{s.fullName}</strong></a>
+                    <div class="muted" style="font-size: 0.75rem;">{s.teamName}</div>
+                  </td>
+                  <td data-label="Competition">
+                    <a href={`/competitions/${s.competitionSlug}/${encodeURIComponent(s.seasonLabel)}`}>{s.competitionName} ({s.seasonLabel})</a>
+                    <div class="muted" style="font-size: 0.75rem;">{formatFormatLabel(s.format)}</div>
+                  </td>
+                  <td class="num" data-label="Wkts"><strong>{formatNumber(s.wickets)}</strong></td>
+                  <td class="num" data-label="M / 5w">{s.matches} / {s.fiveWickets}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  </div>
+</BaseLayout>

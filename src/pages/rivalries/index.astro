@@ -1,0 +1,139 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
+import { listRivalries } from '../../lib/m12-queries';
+import { formatFormatLabel, formatNumber } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
+import { getSiteUrl } from '../../lib/seo';
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const gender = (Astro.url.searchParams.get('gender') ?? '').trim();
+const category = (Astro.url.searchParams.get('category') ?? '').trim();
+const page = parsePageParam(Astro.url.searchParams.get('page'));
+const hasFiltersOrPagination = q.length > 0 || gender.length > 0 || category.length > 0 || page > 1;
+
+const rivalries = await listRivalries({
+  q: q || undefined,
+  gender: gender || undefined,
+  category: category || undefined,
+  page,
+  pageSize: 50,
+});
+
+const pageParams = {
+  q: q || undefined,
+  gender: gender || undefined,
+  category: category || undefined,
+};
+const prevPage = getPrevPage(rivalries.page, rivalries.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl('/rivalries', pageParams, prevPage) : undefined;
+const nextPath =
+  rivalries.page < rivalries.totalPages
+    ? buildPaginatedUrl('/rivalries', pageParams, rivalries.page + 1)
+    : undefined;
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: 'Cricket Head-to-Head Team Rivalries',
+  url: `${siteUrl}/rivalries`,
+};
+---
+<BaseLayout
+  title="Cricket Team Rivalries & Head-to-Head Records"
+  description={`Explore ${formatNumber(rivalries.total)} verified head-to-head cricket rivalries across Tests, ODIs, T20Is, IPL/BBL/PSL franchises, and domestic circuits from Cricsheet ball-by-ball archives.`}
+  canonicalPath="/rivalries"
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={hasFiltersOrPagination}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <span>Team Rivalries</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Head-to-Head Archive · Verified Cricsheet Ball-by-Ball Results</div>
+    <h1>Team Rivalries</h1>
+    <p>
+      Win-loss records across {formatNumber(rivalries.total)} men’s and women’s pairings — from Australia vs England and India vs Pakistan to CSK vs Mumbai Indians, Perth Scorchers vs Sydney Sixers, and Associate derbies.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatNumber(rivalries.total)} Rivalries</Badge>
+      <a class="badge badge-green" href="/venues">Grounds &amp; Venues →</a>
+      <a class="badge badge-slate" href="/records">Records &amp; Peaks →</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <form class="search-form" action="/rivalries" method="get" style="max-width: 100%;">
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        value={q}
+        placeholder="Search team or nation (e.g. India, Mumbai Indians)…"
+        aria-label="Search rivalries"
+      />
+      <select name="category" aria-label="Filter rivalries by category">
+        <option value="">All Categories</option>
+        <option value="international" selected={category === 'international'}>International</option>
+        <option value="franchise" selected={category === 'franchise'}>Franchise T20</option>
+        <option value="domestic" selected={category === 'domestic'}>Domestic / County</option>
+      </select>
+      <select name="gender" aria-label="Filter rivalries by gender">
+        <option value="">Men’s &amp; Women’s</option>
+        <option value="men" selected={gender === 'men'}>Men’s</option>
+        <option value="women" selected={gender === 'women'}>Women’s</option>
+      </select>
+      <button class="btn btn-primary" type="submit">Filter</button>
+      {hasFiltersOrPagination && <a class="btn btn-secondary" href="/rivalries">Clear</a>}
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Most-Played Rivalries ({formatNumber(rivalries.total)})</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Matchup</th>
+            <th>Division</th>
+            <th class="num">Matches</th>
+            <th class="num">Head-to-Head</th>
+            <th class="num">D / T / NR</th>
+            <th>Formats</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rivalries.items.map((r) => (
+            <tr>
+              <td data-label="Matchup">
+                <a href={`/rivalries/${r.rivalrySlug}`}><strong>{r.teamAName} vs {r.teamBName}</strong></a>
+                <div class="muted" style="font-size: 0.75rem;">
+                  {r.firstMatchDate?.slice(0, 4) ?? '—'}–{r.lastMatchDate?.slice(0, 4) ?? '—'}
+                </div>
+              </td>
+              <td data-label="Division">{r.gender === 'women' ? 'Women’s' : 'Men’s'}</td>
+              <td class="num" data-label="Matches"><strong>{formatNumber(r.matchesCount)}</strong></td>
+              <td class="num" data-label="Head-to-Head">{r.teamAWins} – {r.teamBWins}</td>
+              <td class="num" data-label="D / T / NR">{r.draws} / {r.ties} / {r.noResults}</td>
+              <td data-label="Formats">{r.formats.map((f) => formatFormatLabel(f)).join(' · ')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <Pagination
+      basePath="/rivalries"
+      page={rivalries.page}
+      totalPages={rivalries.totalPages}
+      total={rivalries.total}
+      pageSize={rivalries.pageSize}
+      params={pageParams}
+      itemLabel="rivalries"
+    />
+  </section>
+</BaseLayout>

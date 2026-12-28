@@ -1,0 +1,143 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Badge from '../../components/Badge.astro';
+import Pagination from '../../components/Pagination.astro';
+import { listVenues } from '../../lib/m12-queries';
+import { formatNumber } from '../../lib/format';
+import { buildPaginatedUrl, getPrevPage, parsePageParam } from '../../lib/pagination';
+import { getSiteUrl } from '../../lib/seo';
+
+const countryFilter = (Astro.url.searchParams.get('country') ?? '').trim();
+const formatFilter = (Astro.url.searchParams.get('format') ?? '').trim();
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const page = parsePageParam(Astro.url.searchParams.get('page'));
+const hasFiltersOrPagination = countryFilter.length > 0 || formatFilter.length > 0 || q.length > 0 || page > 1;
+
+const { venues, countries } = await listVenues({
+  country: countryFilter || undefined,
+  format: formatFilter || undefined,
+  q: q || undefined,
+  page,
+  pageSize: 50,
+});
+
+const pageParams = {
+  country: countryFilter || undefined,
+  format: formatFilter || undefined,
+  q: q || undefined,
+};
+const prevPage = getPrevPage(venues.page, venues.totalPages);
+const prevPath = prevPage !== undefined ? buildPaginatedUrl('/venues', pageParams, prevPage) : undefined;
+const nextPath =
+  venues.page < venues.totalPages
+    ? buildPaginatedUrl('/venues', pageParams, venues.page + 1)
+    : undefined;
+
+const siteUrl = getSiteUrl(Astro.site);
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: 'Cricket Grounds & Venues Worldwide',
+  url: `${siteUrl}/venues`,
+};
+---
+<BaseLayout
+  title="Cricket Grounds & Venues — Global Stadium Stats & Records"
+  description={`Explore ${formatNumber(venues.total)} verified cricket grounds tracked across Cricsheet ball-by-ball archives with average first-innings totals, top scorers, wicket-takers, and recent matches.`}
+  canonicalPath="/venues"
+  prevPath={prevPath}
+  nextPath={nextPath}
+  noindex={hasFiltersOrPagination}
+  jsonLd={jsonLd}
+>
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="/">Home</a> / <span>Grounds &amp; Venues</span>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow">Cricket Geography · Cricsheet Ball-by-Ball Ground Archive</div>
+    <h1>Grounds &amp; Venues</h1>
+    <p>
+      Explore {formatNumber(venues.total)} international, franchise, and domestic cricket grounds — from Lord’s, Mirpur, and Edgbaston to Dubai, Melbourne, and emerging Associate venues — with verified first-innings averages, ground records, and match logs.
+    </p>
+    <div class="badge-row">
+      <Badge variant="gold">{formatNumber(venues.total)} Active Grounds</Badge>
+      <a class="badge badge-green" href="/rivalries">Team Rivalries →</a>
+      <a class="badge badge-slate" href="/records">All-Time Records →</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <form class="search-form" action="/venues" method="get" style="max-width: 100%;">
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        value={q}
+        placeholder="Search ground, city, or country…"
+        aria-label="Search venues"
+      />
+      <select name="country" aria-label="Filter venues by country">
+        <option value="">All Countries ({countries.length})</option>
+        {countries.map((c) => (
+          <option value={c} selected={c.toLowerCase() === countryFilter.toLowerCase()}>{c}</option>
+        ))}
+      </select>
+      <select name="format" aria-label="Filter venues by format">
+        <option value="">All Formats</option>
+        <option value="test" selected={formatFilter === 'test'}>Test</option>
+        <option value="odi" selected={formatFilter === 'odi'}>ODI</option>
+        <option value="t20i" selected={formatFilter === 't20i'}>T20I</option>
+        <option value="franchise_t20" selected={formatFilter === 'franchise_t20'}>Franchise T20</option>
+        <option value="first_class" selected={formatFilter === 'first_class'}>First-Class</option>
+        <option value="list_a" selected={formatFilter === 'list_a'}>List A</option>
+        <option value="domestic_t20" selected={formatFilter === 'domestic_t20'}>Domestic T20</option>
+      </select>
+      <button class="btn btn-primary" type="submit">Filter</button>
+      {hasFiltersOrPagination && <a class="btn btn-secondary" href="/venues">Clear</a>}
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0;">Tracked Cricket Grounds ({formatNumber(venues.total)})</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-table">
+        <thead>
+          <tr>
+            <th>Ground</th>
+            <th>Location</th>
+            <th class="num">Matches</th>
+            <th class="num">Test / ODI / T20I</th>
+            <th class="num">Avg T20 1st Inn</th>
+            <th class="num">Avg OD 1st Inn</th>
+            <th class="num">Women’s</th>
+          </tr>
+        </thead>
+        <tbody>
+          {venues.items.map((v) => (
+            <tr>
+              <td data-label="Ground">
+                <a href={`/venues/${v.slug}`}><strong>{v.name}</strong></a>
+              </td>
+              <td data-label="Location">{[v.city, v.country].filter(Boolean).join(', ') || '—'}</td>
+              <td class="num" data-label="Matches"><strong>{formatNumber(v.matchesCount)}</strong></td>
+              <td class="num" data-label="Test / ODI / T20I">{v.testMatches} / {v.odiMatches} / {v.t20iMatches}</td>
+              <td class="num" data-label="Avg T20 1st Inn">{v.avgT20FirstInningsRuns !== null ? v.avgT20FirstInningsRuns.toFixed(1) : '—'}</td>
+              <td class="num" data-label="Avg OD 1st Inn">{v.avgOdFirstInningsRuns !== null ? v.avgOdFirstInningsRuns.toFixed(1) : '—'}</td>
+              <td class="num" data-label="Women’s">{formatNumber(v.womensMatches)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <Pagination
+      basePath="/venues"
+      page={venues.page}
+      totalPages={venues.totalPages}
+      total={venues.total}
+      pageSize={venues.pageSize}
+      params={pageParams}
+      itemLabel="cricket grounds"
+    />
+  </section>
+</BaseLayout>
